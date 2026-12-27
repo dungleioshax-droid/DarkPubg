@@ -1723,6 +1723,8 @@ static bool ds_pubg_scan_for_engine_and_world(uint64_t vmMap, uint64_t base) {
 
     const size_t kChunkSize = 32768;
     std::vector<uint8_t> chunk(kChunkSize);
+    uint64_t fallbackWorldRva = 0;
+    uint64_t fallbackWorld = 0;
 
     for (const auto &range : scanRanges) {
         uint64_t limitSize = range.size > (16ULL * 1024ULL * 1024ULL) ? (16ULL * 1024ULL * 1024ULL) : range.size;
@@ -1739,21 +1741,26 @@ static bool ds_pubg_scan_for_engine_and_world(uint64_t vmMap, uint64_t base) {
 
                 uint64_t ptrAddr = chunkAddr + p * 8;
 
-                if (ds_pubg_is_valid_world(vmMap, val)) {
-                    g_dspubgWorldRva = ptrAddr - base;
-                    g_dspubgCachedWorld = val;
-                    return true;
-                }
-
                 uint64_t vpOff = 0, world = 0;
                 if (ds_pubg_is_valid_engine(vmMap, val, &vpOff, &world)) {
                     g_dspubgEngineRva = ptrAddr - base;
                     g_dspubgEngineViewportOffset = vpOff;
                     g_dspubgCachedWorld = world;
+                    if (fallbackWorldRva) g_dspubgWorldRva = fallbackWorldRva;
                     return true;
+                }
+
+                if (!fallbackWorld && ds_pubg_is_valid_world(vmMap, val)) {
+                    fallbackWorldRva = ptrAddr - base;
+                    fallbackWorld = val;
                 }
             }
         }
+    }
+    if (fallbackWorld) {
+        g_dspubgWorldRva = fallbackWorldRva;
+        g_dspubgCachedWorld = fallbackWorld;
+        return true;
     }
     return false;
 }
@@ -2223,7 +2230,11 @@ static int ds_pubg_copy_projected_grenades(DSPUBGProjectedGrenade out[kDSPUBGMax
 }
 
 static void ds_pubg_reset_match_caches(void) {
-    g_dspubgActiveMatch.store(false, std::memory_order_release);
+    bool wasActive = g_dspubgActiveMatch.exchange(false, std::memory_order_acq_rel);
+    if (wasActive || s_lastMatchWorld != 0 || s_lastMatchLevel != 0) {
+        memset(g_dspubgActorCache, 0, sizeof(g_dspubgActorCache));
+        s_crateCache.clear();
+    }
     s_cachedLootCount = 0;
     s_levelScanTick = 0;
     s_trackedLevelPawns.clear();
@@ -2233,6 +2244,7 @@ static void ds_pubg_reset_match_caches(void) {
     s_lastMatchLevel = 0;
     s_lastMatchMapIsLobby = false;
     g_dspubgWorldLevelsOff = 0;
+    g_dspubgLevelActorsOff = 0;
     s_cachedWorldLevelCount = 0;
     s_sublevelCursor = 1;
     ds_pubg_smart_reset();
@@ -2856,6 +2868,10 @@ static void ds_pubg_tick_impl(void) {
 
     if (!world) {
         ds_pubg_reset_match_caches();
+        g_dspubgCachedWorld = 0;
+        if (!g_dspubgEngineRva) {
+            g_dspubgWorldRva = 0;
+        }
         g_dspubgLastActorsCount = 0;
         g_dspubgLastEnemyCount = 0;
         g_dspubgLastBotCount = 0;
@@ -2940,6 +2956,10 @@ static void ds_pubg_tick_impl(void) {
         os_unfair_lock_unlock(&g_dspubgSnapshotLock);
 
         ds_pubg_reset_match_caches();
+        g_dspubgCachedWorld = 0;
+        if (!g_dspubgEngineRva) {
+            g_dspubgWorldRva = 0;
+        }
         g_dspubgLastActorsCount = 0;
         g_dspubgLastEnemyCount = 0;
         g_dspubgLastBotCount = 0;
