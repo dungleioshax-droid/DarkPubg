@@ -125,6 +125,7 @@ static uint64_t s_lastMatchWorld = 0;
 static uint64_t s_lastMatchLevel = 0;
 static bool s_lastMatchMapIsLobby = false;
 static uint64_t g_dspubgWorldLevelsOff = 0;
+static uint64_t g_dspubgLevelActorsOff = 0;
 static uint64_t s_cachedWorldLevels[64] = {};
 static uint32_t s_cachedWorldLevelCount = 0;
 static uint32_t s_sublevelCursor = 1;
@@ -2322,8 +2323,6 @@ static bool ds_pubg_actor_array_plausible(uint64_t arr, uint64_t *outData, uint3
     if (outCount) *outCount = count;
     return true;
 }
-
-static uint64_t g_dspubgLevelActorsOff = 0;
 
 static uint32_t ds_pubg_find_world_levels(uint64_t world, uint64_t persistentLevel, uint64_t *outLevels, uint32_t maxLevels) {
     if (!outLevels || maxLevels == 0) return 0;
