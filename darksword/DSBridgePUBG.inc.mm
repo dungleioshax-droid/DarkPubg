@@ -4275,6 +4275,8 @@ static void ds_pubg_tick_impl(void) {
                     if (ds_pubg_read(ps + kDSPUBGPlayerStateIsABotOffset, psBuf, sizeof(psBuf))) {
                         botByte = psBuf[0];
                         memcpy(&pawn, psBuf + (kDSPUBGPlayerStatePawnPrivateOffset - kDSPUBGPlayerStateIsABotOffset), sizeof(pawn));
+                        pawn &= 0x0000FFFFFFFFFFFFULL;
+                        if (!ds_pubg_valid(pawn) || (pawn & 0x7ULL) != 0) pawn = 0;
                     } else {
                         pawn = ds_pubg_read_ptr(ps + kDSPUBGPlayerStatePawnPrivateOffset);
                         if (!pawn) continue;
