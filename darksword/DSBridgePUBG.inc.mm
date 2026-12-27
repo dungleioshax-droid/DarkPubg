@@ -16,6 +16,8 @@ static const uint64_t kDSPUBGViewportWorldOffset             = 0x78ULL;
 static const uint64_t kDSPUBGWorldPersistentLevelOffset       = 0x30ULL;
 static const uint64_t kDSPUBGWorldOwningGameInstanceOffset   = 0x470ULL;
 static const uint64_t kDSPUBGWorldGameStateOffset            = 0x428ULL;
+static const uint64_t kDSPUBGWorldAuthorityGameModeOffset    = 0x420ULL;
+static const uint64_t kDSPUBGGameModeGameStateOffset         = 0x508ULL;
 
 static const uint64_t kDSPUBGGameStatePlayerArrayOffset      = 0x4C8ULL;
 static const uint64_t kDSPUBGPlayerStatePawnPrivateOffset    = 0x528ULL;
@@ -792,7 +794,9 @@ static bool ds_pubg_get_name_by_id(uint32_t id, char *outBuf, size_t outCap) {
 
 static inline uint32_t ds_pubg_object_name_index(uint64_t obj) {
     if (!obj || !ds_pubg_valid(obj)) return 0;
-    return ds_pubg_read_u32(obj + 0x18ULL);
+    uint32_t idx = ds_pubg_read_u32(obj + 0x18ULL);
+    if (idx == 0 || idx > 0x00FFFFFFu) idx = ds_pubg_read_u32(obj + 0x20ULL);
+    return idx;
 }
 
 static bool ds_pubg_get_actor_name(uint64_t actor, char *outBuf, size_t outCap) {
@@ -1390,84 +1394,137 @@ static DSPUBGItemCategory ds_pubg_identify_item(uint64_t actor, const char *prel
         hasName = ds_pubg_get_actor_name(actor, actorName, sizeof(actorName));
     }
 
-    if (!hasName) return DSPUBGItemCategoryNone;
+    if (hasName) {
+        static const char *const kIgnoreItemTokens[] = {
+            "StaticMesh", "InstancedFoliage", "Foliage", "Landscape", "Building", "House",
+            "Tree", "Rock", "Wall", "Fence", "Door", "Window", "Stairs", "Floor", "Roof",
+            "Brush", "Volume", "NavMesh", "Light", "Audio", "Sound", "Particle", "Emitter",
+            "Effect", "Decal", "Camera", "Controller", "Player", "Character", "Pawn",
+            "WorldSettings", "GameMode", "GameState", "Bullet", "Proj", "Shell", "Cartridge",
+            "Trace", "Grenade", "Smoke", "Flash", "Explo", "Fire", "Flame", "Trigger",
+            "Spawner", "SpawnPoint", "SpawnPad", "Spawn", "Terminal", "Station", "Manager",
+            "Stand", "Table", "Board", "Target", "Guide", "Button", "Widget",
+            "Seat", "Wheel", "Collision", "Physics"
+        };
+        if (ds_pubg_contains_any(actorName, kIgnoreItemTokens, sizeof(kIgnoreItemTokens) / sizeof(kIgnoreItemTokens[0]), true) ||
+            strstr(actorName, "UI_") || strstr(actorName, "_UI")) {
+            return DSPUBGItemCategoryNone;
+        }
 
-    static const char *const kIgnoreItemTokens[] = {
-        "StaticMesh", "InstancedFoliage", "Foliage", "Landscape", "Building", "House",
-        "Tree", "Rock", "Wall", "Fence", "Door", "Window", "Stairs", "Floor", "Roof",
-        "Brush", "Volume", "NavMesh", "Light", "Audio", "Sound", "Particle", "Emitter",
-        "Effect", "Decal", "Camera", "Controller", "Player", "Character", "Pawn",
-        "WorldSettings", "GameMode", "GameState", "Bullet", "Proj", "Shell", "Cartridge",
-        "Trace", "Grenade", "Smoke", "Flash", "Explo", "Fire", "Flame", "Trigger",
-        "Spawner", "SpawnPoint", "SpawnPad", "Spawn", "Terminal", "Station", "Manager",
-        "Stand", "Table", "Board", "Target", "Guide", "Button", "Widget",
-        "Seat", "Wheel", "Collision", "Physics"
-    };
-    if (ds_pubg_contains_any(actorName, kIgnoreItemTokens, sizeof(kIgnoreItemTokens) / sizeof(kIgnoreItemTokens[0]), true) ||
-        strstr(actorName, "UI_") || strstr(actorName, "_UI")) {
+        DSPUBGItemCategory vehCat = ds_pubg_classify_vehicle_name(actorName, outDisplay, outCap);
+        if (vehCat != DSPUBGItemCategoryNone) {
+            return vehCat;
+        }
+        if (strcasestr(actorName, "VH_") || strcasestr(actorName, "Vehicle")) {
+            uint8_t shape = ds_pubg_read_u8(actor + 0x70DULL);
+            if (shape > 0 && shape <= 125) {
+                DSPUBGItemCategory cat = ds_pubg_classify_vehicle_shape(shape, outDisplay, outCap);
+                if (cat != DSPUBGItemCategoryNone) return cat;
+            }
+            uint8_t vtype = ds_pubg_read_u8(actor + 0x70CULL);
+            if (vtype > 0 && vtype <= 30) {
+                DSPUBGItemCategory cat = ds_pubg_classify_vehicle_type(vtype, outDisplay, outCap);
+                if (cat != DSPUBGItemCategoryNone) return cat;
+            }
+        }
+
+        if (strstr(actorName, "AirDrop")) {
+            uint8_t isEmpty = ds_pubg_read_u8(actor + 0x729ULL) & 1;
+            if (isEmpty) return DSPUBGItemCategoryNone;
+            uint8_t isSuper = (ds_pubg_read_u8(actor + 0x5C4ULL) & 1) || (ds_pubg_read_u8(actor + 0x5C0ULL) & 1);
+            snprintf(outDisplay, outCap, isSuper ? "THÍNH ĐỎ" : "HÒM THÍNH");
+            return DSPUBGItemCategoryCrate;
+        }
+        if (strstr(actorName, "TombBox") || strstr(actorName, "DeadBox") || strstr(actorName, "PlayerDeadInventoryBox")) {
+            snprintf(outDisplay, outCap, "Hòm Xác");
+            return DSPUBGItemCategoryCrate;
+        }
+        if (strstr(actorName, "PickUpListWrapper")) {
+            snprintf(outDisplay, outCap, "Đồ Rơi");
+            return DSPUBGItemCategoryCrate;
+        }
+
+        static const char *const kNonLootTokens[] = {
+            "Character", "Pawn", "Player", "Bot", "STExtra", "Controller",
+            "Camera", "Vehicle", "VH_", "InventoryBox", "TombBox", "DeadBox"
+        };
+        int targetId = 0;
+        if (!ds_pubg_contains_any(actorName, kNonLootTokens,
+                                  sizeof(kNonLootTokens) / sizeof(kNonLootTokens[0]), true)) {
+            targetId = ds_pubg_read_pickup_item_id(actor);
+        }
+
+        const bool wrapperName = (strstr(actorName, "Wrapper") != NULL ||
+                                  strstr(actorName, "PickUp") != NULL ||
+                                  strstr(actorName, "Pickup") != NULL ||
+                                  strstr(actorName, "DroppedItem") != NULL);
+        if (wrapperName || targetId > 0) {
+            uint8_t pickedUp = ds_pubg_read_u8(actor + 0x615ULL) & 1;
+            if (pickedUp) return DSPUBGItemCategoryNone;
+            uint64_t own = ds_pubg_read_ptr(actor + 0x140ULL);
+            if (own && ds_pubg_valid(own)) return DSPUBGItemCategoryNone;
+
+            if (targetId > 0) {
+                DSPUBGItemCategory idCat = ds_pubg_classify_item_id(targetId, outDisplay, outCap);
+                if (idCat != DSPUBGItemCategoryNone) return idCat;
+            }
+            if (wrapperName) {
+                DSPUBGItemCategory strCat = ds_pubg_classify_item(actorName, outDisplay, outCap);
+                if (strCat != DSPUBGItemCategoryNone) return strCat;
+            }
+        }
+
         return DSPUBGItemCategoryNone;
     }
 
-    DSPUBGItemCategory vehCat = ds_pubg_classify_vehicle_name(actorName, outDisplay, outCap);
-    if (vehCat != DSPUBGItemCategoryNone) {
-        return vehCat;
+    uint8_t pickedUp = ds_pubg_read_u8(actor + 0x615ULL) & 1;
+    if (pickedUp) return DSPUBGItemCategoryNone;
+    int targetId = ds_pubg_read_pickup_item_id(actor);
+    if (targetId > 0) {
+        uint64_t own = ds_pubg_read_ptr(actor + 0x140ULL);
+        if (own && ds_pubg_valid(own)) return DSPUBGItemCategoryNone;
+        DSPUBGItemCategory idCat = ds_pubg_classify_item_id(targetId, outDisplay, outCap);
+        if (idCat != DSPUBGItemCategoryNone) return idCat;
     }
-    if (strcasestr(actorName, "VH_") || strcasestr(actorName, "Vehicle")) {
-        uint8_t shape = ds_pubg_read_u8(actor + 0x70DULL);
-        if (shape > 0 && shape <= 125) {
-            DSPUBGItemCategory cat = ds_pubg_classify_vehicle_shape(shape, outDisplay, outCap);
-            if (cat != DSPUBGItemCategoryNone) return cat;
-        }
-        uint8_t vtype = ds_pubg_read_u8(actor + 0x70CULL);
-        if (vtype > 0 && vtype <= 30) {
-            DSPUBGItemCategory cat = ds_pubg_classify_vehicle_type(vtype, outDisplay, outCap);
-            if (cat != DSPUBGItemCategoryNone) return cat;
+
+    int airdropId = ds_pubg_read_i32(actor + 0x5B0ULL);
+    if (airdropId > 0 && airdropId < 1000) {
+        float dropSpd = ds_pubg_read_f32(actor + 0x56CULL);
+        uint8_t aFlag = ds_pubg_read_u8(actor + 0x5C4ULL);
+        if (aFlag == 0) aFlag = ds_pubg_read_u8(actor + 0x5C0ULL);
+        if (!isnan(dropSpd) && dropSpd >= -3000.0f && dropSpd <= 3000.0f && aFlag <= 2) {
+            uint8_t isEmpty = ds_pubg_read_u8(actor + 0x729ULL) & 1;
+            if (!isEmpty) {
+                snprintf(outDisplay, outCap, (aFlag & 1) ? "THÍNH ĐỎ" : "HÒM THÍNH");
+                return DSPUBGItemCategoryCrate;
+            }
         }
     }
 
-    if (strstr(actorName, "AirDrop")) {
-        uint8_t isEmpty = ds_pubg_read_u8(actor + 0x729ULL) & 1;
-        if (isEmpty) return DSPUBGItemCategoryNone;
-        uint8_t isSuper = (ds_pubg_read_u8(actor + 0x5C4ULL) & 1) || (ds_pubg_read_u8(actor + 0x5C0ULL) & 1);
-        snprintf(outDisplay, outCap, isSuper ? "THÍNH ĐỎ" : "HÒM THÍNH");
-        return DSPUBGItemCategoryCrate;
-    }
-    if (strstr(actorName, "TombBox") || strstr(actorName, "DeadBox") || strstr(actorName, "PlayerDeadInventoryBox")) {
+    uint8_t boxType = ds_pubg_read_u8(actor + 0x641ULL);
+    uint32_t tombOwner = ds_pubg_read_u32(actor + 0x660ULL);
+    if (boxType > 0 && boxType < 10 && tombOwner > 0) {
         snprintf(outDisplay, outCap, "Hòm Xác");
         return DSPUBGItemCategoryCrate;
     }
-    if (strstr(actorName, "PickUpListWrapper")) {
-        snprintf(outDisplay, outCap, "Đồ Rơi");
-        return DSPUBGItemCategoryCrate;
-    }
 
-    static const char *const kNonLootTokens[] = {
-        "Character", "Pawn", "Player", "Bot", "STExtra", "Controller",
-        "Camera", "Vehicle", "VH_", "InventoryBox", "TombBox", "DeadBox"
-    };
-    int targetId = 0;
-    if (!ds_pubg_contains_any(actorName, kNonLootTokens,
-                              sizeof(kNonLootTokens) / sizeof(kNonLootTokens[0]), true)) {
-        targetId = ds_pubg_read_pickup_item_id(actor);
-    }
-
-    const bool wrapperName = (strstr(actorName, "Wrapper") != NULL ||
-                              strstr(actorName, "PickUp") != NULL ||
-                              strstr(actorName, "Pickup") != NULL ||
-                              strstr(actorName, "DroppedItem") != NULL);
-    if (wrapperName || targetId > 0) {
-        uint8_t pickedUp = ds_pubg_read_u8(actor + 0x615ULL) & 1;
-        if (pickedUp) return DSPUBGItemCategoryNone;
-        uint64_t own = ds_pubg_read_ptr(actor + 0x140ULL);
-        if (own && ds_pubg_valid(own)) return DSPUBGItemCategoryNone;
-
-        if (targetId > 0) {
-            DSPUBGItemCategory idCat = ds_pubg_classify_item_id(targetId, outDisplay, outCap);
-            if (idCat != DSPUBGItemCategoryNone) return idCat;
-        }
-        if (wrapperName) {
-            DSPUBGItemCategory strCat = ds_pubg_classify_item(actorName, outDisplay, outCap);
-            if (strCat != DSPUBGItemCategoryNone) return strCat;
+    uint64_t vCommon = ds_pubg_read_ptr(actor + 0xC08ULL);
+    uint64_t vSeats  = ds_pubg_read_ptr(actor + 0xBF0ULL);
+    uint64_t vDamage = ds_pubg_read_ptr(actor + 0xC00ULL);
+    if (vCommon && vSeats && vDamage) {
+        float hpMax = ds_pubg_read_f32(vCommon + 0x350ULL);
+        uint8_t shape = ds_pubg_read_u8(actor + 0x70DULL);
+        uint8_t vtype = ds_pubg_read_u8(actor + 0x70CULL);
+        if (!isnan(hpMax) && hpMax >= 500.0f && hpMax <= 10000.0f &&
+            ((shape > 0 && shape <= 125) || (vtype > 0 && vtype <= 30))) {
+            if (shape > 0 && shape <= 125) {
+                DSPUBGItemCategory cat = ds_pubg_classify_vehicle_shape(shape, outDisplay, outCap);
+                if (cat != DSPUBGItemCategoryNone) return cat;
+            }
+            if (vtype > 0 && vtype <= 30) {
+                DSPUBGItemCategory cat = ds_pubg_classify_vehicle_type(vtype, outDisplay, outCap);
+                if (cat != DSPUBGItemCategoryNone) return cat;
+            }
         }
     }
 
@@ -1989,6 +2046,13 @@ static bool ds_pubg_read_c2w(uint64_t meshComp, const DSPUBGVector &rootLoc, flo
             return true;
         }
     }
+
+    if (ds_pubg_read(meshComp + 0x210ULL, outC2W, 48)) {
+        return true;
+    }
+    if (ds_pubg_read(meshComp + 0x208ULL, outC2W, 48)) {
+        return true;
+    }
     return false;
 }
 
@@ -2498,6 +2562,8 @@ static bool ds_pubg_is_in_match(uint64_t world, uint64_t playerController, uint6
     }
 
     uint64_t gs = ds_pubg_read_ptr(world + kDSPUBGWorldGameStateOffset);
+    if (!gs || !ds_pubg_valid(gs)) gs = ds_pubg_read_ptr(world + 0x140ULL);
+    if (!gs || !ds_pubg_valid(gs)) gs = ds_pubg_read_ptr(world + 0x120ULL);
     char gsName[64] = {0};
     bool hasGsName = (gs && ds_pubg_valid(gs) && ds_pubg_get_actor_name(gs, gsName, sizeof(gsName)));
     if (hasGsName && ds_pubg_is_lobby_name(gsName)) {
@@ -2505,8 +2571,17 @@ static bool ds_pubg_is_in_match(uint64_t world, uint64_t playerController, uint6
     }
 
     uint64_t netDriver = ds_pubg_read_ptr(world + 0x38ULL);
+    if (!netDriver || !ds_pubg_valid(netDriver)) {
+        netDriver = ds_pubg_read_ptr(world + 0x98ULL);
+    }
     if (netDriver && ds_pubg_valid(netDriver)) {
         uint64_t serverConn = ds_pubg_read_ptr(netDriver + 0x78ULL);
+        if (!serverConn || !ds_pubg_valid(serverConn)) {
+            serverConn = ds_pubg_read_ptr(netDriver + 0x70ULL);
+        }
+        if (!serverConn || !ds_pubg_valid(serverConn)) {
+            serverConn = ds_pubg_read_ptr(netDriver + 0x80ULL);
+        }
         if (serverConn && ds_pubg_valid(serverConn)) {
             return true;
         }
@@ -2579,6 +2654,7 @@ static void ds_pubg_tick_impl(void) {
             uint64_t vp = ds_pubg_read_ptr(gengine + g_dspubgEngineViewportOffset);
             if (vp) {
                 world = ds_pubg_read_ptr(vp + kDSPUBGViewportWorldOffset);
+                if (!world) world = ds_pubg_read_ptr(vp + 0x80ULL);
             }
         }
     }
@@ -2649,17 +2725,45 @@ static void ds_pubg_tick_impl(void) {
     }
     if (!gameInstance) {
         gameInstance = ds_pubg_read_ptr(world + kDSPUBGWorldOwningGameInstanceOffset);
+        if (!gameInstance) gameInstance = ds_pubg_read_ptr(world + 0x240ULL);
     }
 
     uint64_t localPlayer = 0;
     if (gameInstance) {
         uint64_t lpArray = ds_pubg_read_ptr(gameInstance + kDSPUBGGameInstanceLocalPlayersOffset);
         if (lpArray) localPlayer = ds_pubg_read_ptr(lpArray);
+        if (!localPlayer) {
+            uint64_t lp38 = ds_pubg_read_ptr(gameInstance + 0x38ULL);
+            if (lp38 && ds_pubg_valid(lp38)) localPlayer = ds_pubg_read_ptr(lp38);
+        }
     }
 
     uint64_t playerController = 0;
     if (localPlayer) {
         playerController = ds_pubg_read_ptr(localPlayer + kDSPUBGLocalPlayerControllerOffset);
+    }
+
+    if (!playerController) {
+        uint64_t gs = ds_pubg_read_ptr(world + kDSPUBGWorldGameStateOffset);
+        if (gs) {
+            uint64_t paData = ds_pubg_read_ptr(gs + kDSPUBGGameStatePlayerArrayOffset);
+            uint32_t paCount = ds_pubg_read_u32(gs + kDSPUBGGameStatePlayerArrayOffset + 8);
+            if (paData && paCount > 0) {
+                if (paCount > 100) paCount = 100;
+                for (uint32_t i = 0; i < paCount; i++) {
+                    uint64_t ps = ds_pubg_read_ptr(paData + i * 8);
+                    if (!ps) continue;
+                    uint64_t owner = ds_pubg_read_ptr(ps + 0xF0ULL);
+                    if (owner && ds_pubg_valid(owner)) {
+                        uint64_t cam = ds_pubg_read_ptr(owner + kDSPUBGPlayerControllerCameraMgrOffset);
+                        if (cam && ds_pubg_valid(cam)) {
+                            playerController = owner;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
     }
 
     uint64_t localPawn = playerController ? ds_pubg_read_ptr(playerController + kDSPUBGPlayerControllerPawnOffset) : 0;
@@ -2714,6 +2818,33 @@ static void ds_pubg_tick_impl(void) {
     }
 
     uint64_t level = ds_pubg_read_ptr(world + kDSPUBGWorldPersistentLevelOffset);
+    if ((!cameraManager || (fabsf(camLoc.X) < 1.0f && fabsf(camLoc.Y) < 1.0f && fabsf(camLoc.Z) < 1.0f)) && level) {
+        uint64_t cluster = ds_pubg_read_ptr(level + 0xE0ULL);
+        uint64_t aData = cluster ? ds_pubg_read_ptr(cluster + 0x28ULL) : ds_pubg_read_ptr(level + 0x98ULL);
+        uint32_t aCount = cluster ? ds_pubg_read_u32(cluster + 0x30ULL) : ds_pubg_read_u32(level + 0xA0ULL);
+        if (aData && aCount > 0) {
+            if (aCount > 512) aCount = 512;
+            std::vector<uint64_t> act(aCount, 0);
+            if (ds_pubg_read(aData, act.data(), aCount * sizeof(uint64_t))) {
+                for (uint32_t i = 0; i < aCount; i++) {
+                    uint64_t a = act[i];
+                    if (!a || !ds_pubg_valid(a)) continue;
+                    float testFov = ds_pubg_read_f32(a + 0x530ULL + 0x24ULL);
+                    if (testFov >= 50.0f && testFov <= 120.0f) {
+                        DSPUBGVector testLoc = {};
+                        ds_pubg_read(a + 0x530ULL, &testLoc, sizeof(testLoc));
+                        if (fabsf(testLoc.X) > 10.0f || fabsf(testLoc.Y) > 10.0f) {
+                            cameraManager = a;
+                            camLoc = testLoc;
+                            ds_pubg_read(a + 0x530ULL + 0x18ULL, &camRot, sizeof(camRot));
+                            camFOV = testFov;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     if (camFOV < 10.0f || camFOV > 170.0f) camFOV = 90.0f;
 
@@ -2854,9 +2985,11 @@ static void ds_pubg_tick_impl(void) {
         }
 
         uint64_t rootComp = (cacheValid && cEntry.rootComp) ? cEntry.rootComp : ds_pubg_read_ptr(pawn + kDSPUBGActorRootComponentOffset);
+        if (!rootComp) rootComp = ds_pubg_read_ptr(pawn + 0x180ULL);
         if (!rootComp || !ds_pubg_valid(rootComp)) return false;
 
         uint64_t meshComp = (cacheValid && cEntry.meshComp) ? cEntry.meshComp : ds_pubg_read_ptr(pawn + kDSPUBGCharacterMeshOffset);
+        if (!meshComp) meshComp = ds_pubg_read_ptr(pawn + 0x320ULL);
         if (!meshComp || !ds_pubg_valid(meshComp)) return false;
 
         if (!(cacheValid && cEntry.isPawn) && !isTrainingTarget && !psHint) {
@@ -2959,7 +3092,10 @@ static void ds_pubg_tick_impl(void) {
         }
 
         DSPUBGRotator actorRot = {};
-        ds_pubg_read(rootComp + 0x1F0ULL, &actorRot, sizeof(actorRot));
+        if (!ds_pubg_read(rootComp + 0x1F0ULL, &actorRot, sizeof(actorRot)) ||
+            isnan(actorRot.Yaw) || isinf(actorRot.Yaw) || (actorRot.Pitch == 0.0f && actorRot.Yaw == 0.0f && actorRot.Roll == 0.0f)) {
+            ds_pubg_read(pawn + 0x134ULL, &actorRot, sizeof(actorRot));
+        }
 
         float dx = rootLoc.X - basis.lx;
         float dy = rootLoc.Y - basis.ly;
@@ -2982,7 +3118,12 @@ static void ds_pubg_tick_impl(void) {
             }
         } else {
             if (!isAI) {
-                if (ds_pubg_read_u8(pawn + kDSPUBGCharacterIsAIOffset) == 1) {
+                uint8_t a50 = ds_pubg_read_u8(pawn + kDSPUBGCharacterIsAIOffset);
+                uint8_t a51 = ds_pubg_read_u8(pawn + 0xA51ULL);
+                uint8_t a52 = ds_pubg_read_u8(pawn + 0xA52ULL);
+                uint8_t a40 = ds_pubg_read_u8(pawn + 0xA40ULL);
+                uint8_t a41 = ds_pubg_read_u8(pawn + 0xA41ULL);
+                if (a50 == 1 || a51 == 1 || a52 == 1 || a40 == 1 || a41 == 1) {
                     isAI = true;
                 }
             }
@@ -3462,6 +3603,9 @@ static void ds_pubg_tick_impl(void) {
         DSPUBGVector rootLoc = {};
         bool hasLoc = false;
         uint64_t rootComp = ds_pubg_read_ptr(actor + kDSPUBGActorRootComponentOffset);
+        if (!rootComp || !ds_pubg_valid(rootComp)) {
+            rootComp = ds_pubg_read_ptr(actor + 0x180ULL);
+        }
         if (rootComp && ds_pubg_valid(rootComp)) {
             DSPUBGVector rLoc = {};
             if (ds_pubg_read(rootComp + kDSPUBGSceneCompRelativeLocOffset, &rLoc, sizeof(rLoc))) {
@@ -3767,7 +3911,22 @@ static void ds_pubg_tick_impl(void) {
 
         DSPUBGVector rootLoc = {};
         uint64_t rootComp = ds_pubg_read_ptr(actor + kDSPUBGActorRootComponentOffset);
-        if (!ds_pubg_read_world_loc(rootComp, rootLoc, false)) return;
+        if (!rootComp || !ds_pubg_valid(rootComp)) {
+            rootComp = ds_pubg_read_ptr(actor + 0x180ULL);
+        }
+        bool hasLoc = ds_pubg_read_world_loc(rootComp, rootLoc, false);
+        if (!hasLoc) {
+            if (ds_pubg_read(actor + 0x634ULL, &rootLoc, sizeof(rootLoc)) &&
+                !isnan(rootLoc.X) && !isinf(rootLoc.X) &&
+                (rootLoc.X != 0.0f || rootLoc.Y != 0.0f || rootLoc.Z != 0.0f)) {
+                hasLoc = true;
+            } else if (ds_pubg_read(actor + 0x624ULL, &rootLoc, sizeof(rootLoc)) &&
+                       !isnan(rootLoc.X) && !isinf(rootLoc.X) &&
+                       (rootLoc.X != 0.0f || rootLoc.Y != 0.0f || rootLoc.Z != 0.0f)) {
+                hasLoc = true;
+            }
+        }
+        if (!hasLoc) return;
 
         float dx = (rootLoc.X - basis.lx) * 0.01f;
         float dy = (rootLoc.Y - basis.ly) * 0.01f;
@@ -3911,6 +4070,10 @@ static void ds_pubg_tick_impl(void) {
     };
     std::vector<DSPUBGPAEntry> paEntries;
     uint64_t gameState = ds_pubg_read_ptr(world + kDSPUBGWorldGameStateOffset);
+    if (!gameState) {
+        uint64_t gm = ds_pubg_read_ptr(world + kDSPUBGWorldAuthorityGameModeOffset);
+        if (gm) gameState = ds_pubg_read_ptr(gm + kDSPUBGGameModeGameStateOffset);
+    }
     if (gameState) {
         uint64_t playerArrayData = ds_pubg_read_ptr(gameState + kDSPUBGGameStatePlayerArrayOffset);
         uint32_t playerCount = ds_pubg_read_u32(gameState + kDSPUBGGameStatePlayerArrayOffset + 8);
@@ -3948,7 +4111,10 @@ static void ds_pubg_tick_impl(void) {
 
         if (isPersistent) {
             if (!ds_pubg_find_level_actors(lvl, &actorsData, &actorsCount)) {
-                return;
+                uint64_t cluster = ds_pubg_read_ptr(lvl + 0xE0ULL);
+                if (cluster && ds_pubg_valid(cluster)) {
+                    ds_pubg_actor_array_plausible(cluster + 0x28ULL, &actorsData, &actorsCount);
+                }
             }
         } else if (g_dspubgLevelActorsOff) {
             uint64_t owning = ds_pubg_read_ptr(lvl + 0xC0ULL);
