@@ -8,13 +8,12 @@
 static const CGFloat kMadnessPanelW = 500.0f;
 static const CGFloat kMadnessPanelH = 325.0f;
 
-@interface MadnessMenuView () <UIScrollViewDelegate, UIGestureRecognizerDelegate>
+@interface MadnessMenuView () <UIGestureRecognizerDelegate>
 @property (nonatomic, strong) UIButton *panel;
 @property (nonatomic, strong) UIView *titleBox;
 @property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, strong) UIImageView *mascotView;
 @property (nonatomic, strong) UIPanGestureRecognizer *panGesture;
-@property (nonatomic, strong) UIPanGestureRecognizer *titlePan;
 
 // Header top bar items
 @property (nonatomic, strong) UIButton *btnEng;
@@ -33,10 +32,10 @@ static const CGFloat kMadnessPanelH = 325.0f;
 @property (nonatomic, strong) UIScrollView *scroll;
 @property (nonatomic, strong) UIButton *handle;
 @property (nonatomic, strong) UILabel *handleGlyph;
-@property (nonatomic, strong) UITapGestureRecognizer *handleTap;
 @property (nonatomic, strong) UILongPressGestureRecognizer *handleLong;
 @property (nonatomic, strong) NSDateFormatter *ttime;
 @property (nonatomic, strong) NSTimer *clockTimer;
+@property (nonatomic, assign) NSInteger lastBatteryPct;
 
 // Circular Radar HUD
 @property (nonatomic, strong) CAShapeLayer *radarBgLayer;
@@ -212,8 +211,6 @@ static const CGFloat kMadnessPanelH = 325.0f;
     self.handle.layer.borderColor = UIColor.darkGrayColor.CGColor;
     [self.panel addSubview:self.handle];
 
-    self.handleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(controllview)];
-    [self.handle addGestureRecognizer:self.handleTap];
     self.handleLong = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleLongPress:)];
     self.handleLong.minimumPressDuration = 0.5;
     [self.handle addGestureRecognizer:self.handleLong];
@@ -238,11 +235,6 @@ static const CGFloat kMadnessPanelH = 325.0f;
     self.titleBox.clipsToBounds = YES;
     self.titleBox.userInteractionEnabled = YES;
     [self.panel addSubview:self.titleBox];
-
-    self.titlePan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePanelPan:)];
-    self.titlePan.delegate = self;
-    self.titlePan.cancelsTouchesInView = NO;
-    [self.titleBox addGestureRecognizer:self.titlePan];
 
     UITapGestureRecognizer *titleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(titleBoxTapped:)];
     [self.titleBox addGestureRecognizer:titleTap];
@@ -359,16 +351,14 @@ static const CGFloat kMadnessPanelH = 325.0f;
     // Content Scroll View (Horizontal menu grid): 0, 50, 500, 275
     self.scroll = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 50, kMadnessPanelW, kMadnessPanelH - 50)];
     self.scroll.contentSize = CGSizeMake(kMadnessPanelW, 250);
-    self.scroll.alwaysBounceHorizontal = YES;
+    self.scroll.alwaysBounceHorizontal = NO;
     self.scroll.showsHorizontalScrollIndicator = YES;
+    self.scroll.showsVerticalScrollIndicator = YES;
     self.scroll.indicatorStyle = UIScrollViewIndicatorStyleWhite;
     self.scroll.directionalLockEnabled = YES;
-    self.scroll.delegate = self;
     self.scroll.backgroundColor = UIColor.clearColor;
     self.scroll.clipsToBounds = YES;
     self.scroll.hidden = YES;
-    self.scroll.showsVerticalScrollIndicator = YES;
-    self.scroll.indicatorStyle = UIScrollViewIndicatorStyleWhite;
     [self.panel addSubview:self.scroll];
 
     self.ttime = [[NSDateFormatter alloc] init];
@@ -395,7 +385,6 @@ static const CGFloat kMadnessPanelH = 325.0f;
     self.dragMap.layer.cornerRadius = 47.0f;
     self.dragMap.clipsToBounds = NO;
     self.dragMap.hidden = !g_pubgEspRadar;
-    [self.dragMap addTarget:self action:@selector(wasDraggedm:withEventm:) forControlEvents:UIControlEventTouchDragInside | UIControlEventTouchDragOutside];
     [self addSubview:self.dragMap];
 
     UIPanGestureRecognizer *radarPan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleRadarPan:)];
@@ -560,17 +549,36 @@ static const CGFloat kMadnessPanelH = 325.0f;
 #pragma mark - Clock & Contact
 
 - (void)startClock {
+    self.lastBatteryPct = -1;
     [UIDevice currentDevice].batteryMonitoringEnabled = YES;
-    [self tickClock];
     self.clockTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 target:self selector:@selector(tickClock) userInfo:nil repeats:YES];
+    self.clockTimer.tolerance = 0.25;
+}
+
+- (void)willMoveToSuperview:(UIView *)newSuperview {
+    [super willMoveToSuperview:newSuperview];
+    if (!newSuperview) {
+        [self.clockTimer invalidate];
+        self.clockTimer = nil;
+    }
+}
+
+- (void)dealloc {
+    [self.clockTimer invalidate];
+    self.clockTimer = nil;
 }
 
 - (void)tickClock {
+    if (!self.asize) return;
     NSString *ds = [self.ttime stringFromDate:[NSDate date]];
     self.clockLabel.text = ds ?: @"";
     float lvl = [UIDevice currentDevice].batteryLevel;
     if (lvl < 0) lvl = 1.0f;
-    self.batteryLabel.text = [NSString stringWithFormat:@"%0.0f", lvl * 100.0];
+    NSInteger pct = (NSInteger)llroundf(lvl * 100.0f);
+    if (pct != self.lastBatteryPct) {
+        self.lastBatteryPct = pct;
+        self.batteryLabel.text = [NSString stringWithFormat:@"%ld", (long)pct];
+    }
 }
 
 - (void)contactTapped {
@@ -582,11 +590,13 @@ static const CGFloat kMadnessPanelH = 325.0f;
 }
 
 - (void)selectEng {
+    if ([self.currentLang isEqualToString:@"ENG"]) return;
     [self.haptic impactOccurred];
     [self updateLanguage:@"ENG"];
 }
 
 - (void)selectVie {
+    if ([self.currentLang isEqualToString:@"VIE"]) return;
     [self.haptic impactOccurred];
     [self updateLanguage:@"VIE"];
 }
@@ -808,6 +818,9 @@ static const CGFloat kMadnessPanelH = 325.0f;
     self.sliderEspDist.displayMode = MenuSliderDisplayRaw;
     self.sliderEspDist.onChange = ^(float v) {
         g_dspubgMaxDistance = v;
+    };
+    self.sliderEspDist.onCommit = ^(float v) {
+        g_dspubgMaxDistance = v;
         [NSUserDefaults.standardUserDefaults setFloat:v forKey:@"pubg_zoom_dist"];
     };
     [self.scroll addSubview:self.sliderEspDist];
@@ -1000,12 +1013,14 @@ static const CGFloat kMadnessPanelH = 325.0f;
     self.sliderItemDist.displayMode = MenuSliderDisplayRaw;
     self.sliderItemDist.onChange = ^(float v) {
         g_pubgItemMaxDistance = v;
+    };
+    self.sliderItemDist.onCommit = ^(float v) {
+        g_pubgItemMaxDistance = v;
         [NSUserDefaults.standardUserDefaults setFloat:v forKey:@"pubg_item_dist"];
     };
     [self.scroll addSubview:self.sliderItemDist];
 
     self.scroll.contentSize = CGSizeMake(kMadnessPanelW, 280);
-    self.scroll.alwaysBounceHorizontal = YES;
     [self updateLanguage:self.currentLang];
 }
 
@@ -1120,118 +1135,157 @@ static const CGFloat kMadnessPanelH = 325.0f;
 
 - (void)controllview {
     [self.haptic impactOccurred];
-    self.asize = YES;
-    self.isShowMenu = YES;
-    g_hostedMenuExpanded = YES;
-
-    CGFloat maxW = self.superview ? self.superview.bounds.size.width : [UIScreen mainScreen].bounds.size.width;
-    CGFloat maxH = self.superview ? self.superview.bounds.size.height : [UIScreen mainScreen].bounds.size.height;
-    if (maxW < maxH) { CGFloat tmp = maxW; maxW = maxH; maxH = tmp; }
-    CGFloat targetW = MIN(kMadnessPanelW, maxW - 20.0f);
-    CGFloat targetH = MIN(kMadnessPanelH, maxH - 20.0f);
-    // Compact phones cannot fit the full 500pt grid: the content scroll view
-    // keeps its 500pt intrinsic width and scrolls horizontally instead.
-
-    CGRect pf = self.panel.frame;
-    if (pf.origin.x + targetW > maxW) pf.origin.x = MAX(10.0f, maxW - targetW - 10.0f);
-    if (pf.origin.y + targetH > maxH) pf.origin.y = MAX(10.0f, maxH - targetH - 10.0f);
-
-    self.panel.backgroundColor = MADPanelFill();
-    self.panel.layer.borderColor = UIColor.darkGrayColor.CGColor;
-    self.panel.layer.borderWidth = 1.0;
-    self.panel.layer.cornerRadius = 18.0;
-    self.panel.layer.cornerCurve = kCACornerCurveContinuous;
-
-    [self.handle removeGestureRecognizer:self.handleTap];
-    self.handleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(controllview1)];
-    [self.handle addGestureRecognizer:self.handleTap];
-
-    self.handleGlyph.frame = CGRectMake(4, 2, 16, 20);
-    self.handleGlyph.text = @"\u27C7";
-    self.handleGlyph.font = [UIFont boldSystemFontOfSize:20.0];
-
-    // Header row left-to-right matching reference:
-    // [ handle ] [ DARKSWORD 😈 | ENG VIE | contact | @handle | kernel ]
-    self.titleBox.frame = CGRectMake(34, 4, targetW - 42, 24);
-    const CGFloat maxRight = self.titleBox.bounds.size.width - 8.0f;
-    const CGFloat chipGap = 6.0f;
-    const CGFloat wEng = 28.0f, wVie = 26.0f, wContact = 56.0f;
-    const CGFloat wHandle = 54.0f, wKernel = 112.0f;
-
-    CGFloat cursor = 118.0f;
-
-    BOOL showLang = (cursor + wEng + 3.0f + wVie <= maxRight);
-    self.btnEng.hidden = !showLang;
-    self.btnVie.hidden = !showLang;
-    if (showLang) {
-        self.btnEng.frame = CGRectMake(cursor, 3, wEng, 18);
-        self.btnVie.frame = CGRectMake(cursor + wEng + 3.0f, 3, wVie, 18);
-        cursor += wEng + 3.0f + wVie + chipGap;
-    }
-
-    BOOL showContact = showLang && (cursor + wContact <= maxRight);
-    self.contactBtn.hidden = !showContact;
-    if (showContact) {
-        self.contactBtn.frame = CGRectMake(cursor, 3, wContact, 18);
-        cursor += wContact + chipGap;
-    }
-
-    BOOL showHandle = showContact && (cursor + wHandle <= maxRight);
-    self.handleMajed.hidden = !showHandle;
-    if (showHandle) {
-        self.handleMajed.frame = CGRectMake(cursor, 3, wHandle, 18);
-        cursor += wHandle + chipGap;
-    }
-
-    BOOL showKernel = showHandle && (cursor + wKernel <= maxRight);
-    self.handleChan.hidden = !showKernel;
-    if (showKernel) {
-        self.handleChan.frame = CGRectMake(maxRight - wKernel, 3, wKernel, 18);
-        self.handleChan.textAlignment = NSTextAlignmentRight;
-    }
-
-    self.clockLabel.hidden = NO;
-    self.batteryLabel.hidden = NO;
-    self.sloganLabel.hidden = NO;
-    self.scroll.hidden = NO;
-
-    self.panel.frame = CGRectMake(pf.origin.x, pf.origin.y, targetW, targetH);
-    self.scroll.frame = CGRectMake(0, 50, targetW, targetH - 50);
-    // Always keep the full 500pt design width so the four columns stay
-    // aligned; narrow panels scroll horizontally rather than reflow.
-    self.scroll.contentSize = CGSizeMake(MAX(kMadnessPanelW, targetW), 280);
+    [self setExpanded:YES animated:YES];
 }
 
 - (void)controllview1 {
     [self.haptic impactOccurred];
-    self.asize = NO;
-    self.isShowMenu = NO;
-    g_hostedMenuExpanded = NO;
+    [self setExpanded:NO animated:YES];
+}
 
-    CGRect pf = self.panel.frame;
-    self.panel.frame = CGRectMake(pf.origin.x, pf.origin.y, 158, 30);
-    self.panel.backgroundColor = UIColor.clearColor;
-    self.panel.layer.borderWidth = 0.0;
-    self.scroll.hidden = YES;
-    self.clockLabel.hidden = YES;
-    self.batteryLabel.hidden = YES;
-    self.sloganLabel.hidden = YES;
+- (void)setExpanded:(BOOL)expanded animated:(BOOL)animated {
+    if (expanded) {
+        self.asize = YES;
+        self.isShowMenu = YES;
+        g_hostedMenuExpanded = YES;
 
-    // Show ONLY icon DARKSWORD: hide language buttons, contact, and handles
-    self.btnEng.hidden = YES;
-    self.btnVie.hidden = YES;
-    self.contactBtn.hidden = YES;
-    self.handleMajed.hidden = YES;
-    self.handleChan.hidden = YES;
+        CGFloat maxW = self.superview ? self.superview.bounds.size.width : [UIScreen mainScreen].bounds.size.width;
+        CGFloat maxH = self.superview ? self.superview.bounds.size.height : [UIScreen mainScreen].bounds.size.height;
+        if (maxW < maxH) { CGFloat tmp = maxW; maxW = maxH; maxH = tmp; }
+        CGFloat targetW = MIN(kMadnessPanelW, maxW - 20.0f);
+        CGFloat targetH = MIN(kMadnessPanelH, maxH - 20.0f);
 
-    [self.handle removeGestureRecognizer:self.handleTap];
-    self.handleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(controllview)];
-    [self.handle addGestureRecognizer:self.handleTap];
+        CGRect pf = self.panel.frame;
+        if (pf.origin.x + targetW > maxW) pf.origin.x = MAX(10.0f, maxW - targetW - 10.0f);
+        if (pf.origin.y + targetH > maxH) pf.origin.y = MAX(10.0f, maxH - targetH - 10.0f);
 
-    self.handleGlyph.frame = CGRectMake(5, 2, 15, 18);
-    self.handleGlyph.text = @"⋗";
-    self.handleGlyph.font = [UIFont boldSystemFontOfSize:25.0];
-    self.titleBox.frame = CGRectMake(32, 3, 118, 24);
+        self.handleGlyph.frame = CGRectMake(4, 2, 16, 20);
+        self.handleGlyph.text = @"\u27C7";
+        self.handleGlyph.font = [UIFont boldSystemFontOfSize:20.0];
+
+        const CGFloat titleW = targetW - 42.0f;
+        const CGFloat maxRight = titleW - 8.0f;
+        const CGFloat chipGap = 6.0f;
+        const CGFloat wEng = 28.0f, wVie = 26.0f, wContact = 56.0f;
+        const CGFloat wHandle = 54.0f, wKernel = 112.0f;
+
+        CGFloat cursor = 118.0f;
+
+        BOOL showLang = (cursor + wEng + 3.0f + wVie <= maxRight);
+        self.btnEng.hidden = !showLang;
+        self.btnVie.hidden = !showLang;
+        if (showLang) {
+            self.btnEng.frame = CGRectMake(cursor, 3, wEng, 18);
+            self.btnVie.frame = CGRectMake(cursor + wEng + 3.0f, 3, wVie, 18);
+            cursor += wEng + 3.0f + wVie + chipGap;
+        }
+
+        BOOL showContact = showLang && (cursor + wContact <= maxRight);
+        self.contactBtn.hidden = !showContact;
+        if (showContact) {
+            self.contactBtn.frame = CGRectMake(cursor, 3, wContact, 18);
+            cursor += wContact + chipGap;
+        }
+
+        BOOL showHandle = showContact && (cursor + wHandle <= maxRight);
+        self.handleMajed.hidden = !showHandle;
+        if (showHandle) {
+            self.handleMajed.frame = CGRectMake(cursor, 3, wHandle, 18);
+            cursor += wHandle + chipGap;
+        }
+
+        BOOL showKernel = showHandle && (cursor + wKernel <= maxRight);
+        self.handleChan.hidden = !showKernel;
+        if (showKernel) {
+            self.handleChan.frame = CGRectMake(maxRight - wKernel, 3, wKernel, 18);
+            self.handleChan.textAlignment = NSTextAlignmentRight;
+        }
+
+        self.clockLabel.hidden = NO;
+        self.batteryLabel.hidden = NO;
+        self.sloganLabel.hidden = NO;
+        self.scroll.hidden = NO;
+        [self tickClock];
+
+        CGFloat contentW = MAX(kMadnessPanelW, targetW);
+        self.scroll.frame = CGRectMake(0, 50, targetW, targetH - 50);
+        self.scroll.contentSize = CGSizeMake(contentW, 280);
+        self.scroll.alwaysBounceHorizontal = (contentW > targetW + 0.5f);
+
+        void (^applyOpen)(void) = ^{
+            self.panel.backgroundColor = MADPanelFill();
+            self.panel.layer.borderColor = UIColor.darkGrayColor.CGColor;
+            self.panel.layer.borderWidth = 1.0;
+            self.panel.layer.cornerRadius = 18.0;
+            self.panel.layer.cornerCurve = kCACornerCurveContinuous;
+            self.titleBox.frame = CGRectMake(34, 4, titleW, 24);
+            self.panel.frame = CGRectMake(pf.origin.x, pf.origin.y, targetW, targetH);
+            self.scroll.alpha = 1.0f;
+            self.clockLabel.alpha = 1.0f;
+            self.batteryLabel.alpha = 1.0f;
+            self.sloganLabel.alpha = 1.0f;
+        };
+
+        if (animated) {
+            self.scroll.alpha = 0.0f;
+            self.clockLabel.alpha = 0.0f;
+            self.batteryLabel.alpha = 0.0f;
+            self.sloganLabel.alpha = 0.0f;
+            [UIView animateWithDuration:0.18
+                                  delay:0.0
+                                options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionCurveEaseOut
+                             animations:applyOpen
+                             completion:nil];
+        } else {
+            applyOpen();
+        }
+    } else {
+        self.asize = NO;
+        self.isShowMenu = NO;
+        g_hostedMenuExpanded = NO;
+
+        CGRect pf = self.panel.frame;
+        self.btnEng.hidden = YES;
+        self.btnVie.hidden = YES;
+        self.contactBtn.hidden = YES;
+        self.handleMajed.hidden = YES;
+        self.handleChan.hidden = YES;
+
+        self.handleGlyph.frame = CGRectMake(5, 2, 15, 18);
+        self.handleGlyph.text = @"⋗";
+        self.handleGlyph.font = [UIFont boldSystemFontOfSize:25.0];
+
+        void (^applyClose)(void) = ^{
+            self.panel.frame = CGRectMake(pf.origin.x, pf.origin.y, 158, 30);
+            self.panel.backgroundColor = UIColor.clearColor;
+            self.panel.layer.borderWidth = 0.0;
+            self.titleBox.frame = CGRectMake(32, 3, 118, 24);
+            self.scroll.alpha = 0.0f;
+            self.clockLabel.alpha = 0.0f;
+            self.batteryLabel.alpha = 0.0f;
+            self.sloganLabel.alpha = 0.0f;
+        };
+
+        void (^finishClose)(BOOL) = ^(BOOL finished) {
+            if (!self.asize) {
+                self.scroll.hidden = YES;
+                self.clockLabel.hidden = YES;
+                self.batteryLabel.hidden = YES;
+                self.sloganLabel.hidden = YES;
+            }
+        };
+
+        if (animated) {
+            [UIView animateWithDuration:0.16
+                                  delay:0.0
+                                options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionCurveEaseOut
+                             animations:applyClose
+                             completion:finishClose];
+        } else {
+            applyClose();
+            finishClose(YES);
+        }
+    }
 }
 
 - (void)titleBoxTapped:(UITapGestureRecognizer *)gr {
@@ -1252,7 +1306,7 @@ static const CGFloat kMadnessPanelH = 325.0f;
 #pragma mark - UIGestureRecognizerDelegate & Pan Dragging
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
-    if (gestureRecognizer == self.panGesture || gestureRecognizer == self.titlePan) {
+    if (gestureRecognizer == self.panGesture) {
         // Do not intercept taps on the expand/collapse handle button
         if ([touch.view isDescendantOfView:self.handle]) {
             return NO;
@@ -1327,64 +1381,14 @@ static const CGFloat kMadnessPanelH = 325.0f;
     }
 }
 
-- (void)wasDragged:(UIButton *)sender withEvent:(UIEvent *)event {
-    UITouch *t = [[event touchesForView:sender] anyObject];
-    if (!t) return;
-    UIView *superView = sender.superview ?: self;
-    CGPoint prev = [t previousLocationInView:superView];
-    CGPoint loc  = [t locationInView:superView];
-    CGFloat dx = loc.x - prev.x;
-    CGFloat dy = loc.y - prev.y;
-    CGPoint c = sender.center;
-    CGPoint newCenter = CGPointMake(c.x + dx, c.y + dy);
-
-    CGFloat halfW = sender.bounds.size.width * 0.5;
-    CGFloat halfH = sender.bounds.size.height * 0.5;
-    CGFloat maxW = superView.bounds.size.width;
-    CGFloat maxH = superView.bounds.size.height;
-    if (maxW > 100 && maxH > 100) {
-        newCenter.x = MIN(MAX(newCenter.x, halfW), maxW - halfW);
-        newCenter.y = MIN(MAX(newCenter.y, halfH), maxH - halfH);
-    }
-    sender.center = newCenter;
-
-    [NSUserDefaults.standardUserDefaults setDouble:newCenter.x forKey:@"madness_menu_x"];
-    [NSUserDefaults.standardUserDefaults setDouble:newCenter.y forKey:@"madness_menu_y"];
-}
-
-- (void)wasDraggedm:(UIButton *)sender withEventm:(UIEvent *)event {
-    UITouch *t = [[event touchesForView:sender] anyObject];
-    if (!t) return;
-    UIView *superView = sender.superview ?: self;
-    CGPoint prev = [t previousLocationInView:superView];
-    CGPoint loc  = [t locationInView:superView];
-    CGFloat dx = loc.x - prev.x;
-    CGFloat dy = loc.y - prev.y;
-    CGPoint c = sender.center;
-    CGPoint newCenter = CGPointMake(c.x + dx, c.y + dy);
-
-    CGFloat halfW = sender.bounds.size.width * 0.5;
-    CGFloat halfH = sender.bounds.size.height * 0.5;
-    CGFloat maxW = superView.bounds.size.width;
-    CGFloat maxH = superView.bounds.size.height;
-    if (maxW > 100 && maxH > 100) {
-        newCenter.x = MIN(MAX(newCenter.x, halfW), maxW - halfW);
-        newCenter.y = MIN(MAX(newCenter.y, halfH), maxH - halfH);
-    }
-    sender.center = newCenter;
-
-    [NSUserDefaults.standardUserDefaults setDouble:newCenter.x forKey:@"madness_radar_x"];
-    [NSUserDefaults.standardUserDefaults setDouble:newCenter.y forKey:@"madness_radar_y"];
-}
-
 #pragma mark - Preview hooks
 
 - (void)previewResetUIState {
     [self resetToDefaults];
 }
 
-- (void)previewOpen { [self controllview]; }
-- (void)previewClose { [self controllview1]; }
+- (void)previewOpen { [self setExpanded:YES animated:NO]; }
+- (void)previewClose { [self setExpanded:NO animated:NO]; }
 - (void)previewSelectTab:(NSUInteger)index { (void)index; }
 - (void)previewLongPressToggle {
     if (self.asize) [self controllview1]; else [self controllview];
@@ -1402,12 +1406,6 @@ static const CGFloat kMadnessPanelH = 325.0f;
 }
 - (void)previewNudgeSlider {
     [self.sliderEspDist setSliderValue:250];
-}
-
-- (void)scrollViewDidScroll:(UIScrollView *)scrollView {
-    if (fabs(scrollView.contentOffset.x) > 0.05) {
-        scrollView.contentOffset = CGPointMake(0, scrollView.contentOffset.y);
-    }
 }
 
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {

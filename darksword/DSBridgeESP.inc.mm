@@ -561,11 +561,10 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     }
     UIView *hit = [super hitTest:point withEvent:event];
     if (!hit || hit == self || hit == self.rootViewController.view) return nil;
-    SEL acceptSel = NSSelectorFromString(@"dsShouldAcceptHitView:");
-    if ([self.rootViewController respondsToSelector:acceptSel]) {
-        BOOL accepted = ((BOOL (*)(id, SEL, UIView *))objc_msgSend)(self.rootViewController,
-                                                                    acceptSel, hit);
-        if (!accepted) return nil;
+    if ([self.rootViewController isKindOfClass:[DSESPMenuViewController class]]) {
+        if (![(DSESPMenuViewController *)self.rootViewController dsShouldAcceptHitView:hit]) {
+            return nil;
+        }
     }
     return hit;
 }

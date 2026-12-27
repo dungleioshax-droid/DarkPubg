@@ -109,6 +109,8 @@ struct DSPUBGActorCacheEntry {
     bool cachedIsAI;
     bool cachedHasNation;
     bool cachedHasUID;
+    bool cachedHasName;
+    bool cachedHasInfoNation;
     char cachedMetaNation[16];
 };
 static const size_t kDSPUBGActorCacheSize = 16384;
@@ -2640,6 +2642,163 @@ static bool ds_pubg_smart_is_skipped(uint64_t actor) {
     return false;
 }
 
+struct DSPUBGFlatSet {
+    static const size_t kCap = 1024;
+    uint64_t slots[kCap];
+    size_t count;
+
+    void reset() {
+        memset(slots, 0, sizeof(slots));
+        count = 0;
+    }
+
+    static inline size_t hashPtr(uint64_t v) {
+        return (size_t)((v >> 4) ^ (v >> 13)) & (kCap - 1);
+    }
+
+    bool contains(uint64_t v) const {
+        if (!v) return false;
+        size_t idx = hashPtr(v);
+        for (size_t p = 0; p < kCap; p++) {
+            uint64_t s = slots[(idx + p) & (kCap - 1)];
+            if (s == v) return true;
+            if (s == 0) return false;
+        }
+        return false;
+    }
+
+    bool insert(uint64_t v) {
+        if (!v || count >= 768) return false;
+        size_t idx = hashPtr(v);
+        for (size_t p = 0; p < kCap; p++) {
+            uint64_t &s = slots[(idx + p) & (kCap - 1)];
+            if (s == v) return false;
+            if (s == 0) {
+                s = v;
+                count++;
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+static inline bool ds_pubg_read_cache_pov(uint64_t cameraManager,
+                                          DSPUBGVector &outLoc,
+                                          DSPUBGRotator &outRot,
+                                          float &outFOV) {
+    uint64_t cachePov = cameraManager + 0x520ULL + 0x10ULL;
+    uint8_t buf[0x28];
+    if (!ds_pubg_read(cachePov, buf, sizeof(buf))) return false;
+    DSPUBGVector cLoc = {};
+    DSPUBGRotator cRot = {};
+    float cFOV = 0.0f;
+    memcpy(&cLoc, buf + kDSPUBGPOVLocationOffset, sizeof(cLoc));
+    memcpy(&cRot, buf + kDSPUBGPOVRotationOffset, sizeof(cRot));
+    memcpy(&cFOV, buf + kDSPUBGPOVFOVOffset, sizeof(cFOV));
+    if (isnan(cLoc.X) || isinf(cLoc.X) || (fabsf(cLoc.X) <= 1.0f && fabsf(cLoc.Y) <= 1.0f) ||
+        isnan(cRot.Pitch) || isnan(cRot.Yaw) || cFOV < 20.0f || cFOV > 160.0f) {
+        return false;
+    }
+    outLoc = cLoc;
+    outRot = cRot;
+    outFOV = cFOV;
+    return true;
+}
+
+static inline bool ds_pubg_test_bone_offset(uint64_t meshComp,
+                                            uint32_t off,
+                                            uint64_t *outData,
+                                            uint32_t *outCount) {
+    uint8_t hdr[16] = {0};
+    if (!ds_pubg_read(meshComp + (uint64_t)off, hdr, sizeof(hdr))) return false;
+    uint64_t d = 0;
+    uint32_t c = 0, maxc = 0;
+    memcpy(&d, hdr, 8);
+    memcpy(&c, hdr + 8, 4);
+    memcpy(&maxc, hdr + 12, 4);
+    d &= 0x0000FFFFFFFFFFFFULL;
+    if (!ds_pubg_valid(d) || (d & 0x7ULL) != 0) return false;
+    if (c < 20 || c > 800 || maxc < c || maxc > 2000) return false;
+    if (outData) *outData = d;
+    if (outCount) *outCount = c;
+    return true;
+}
+
+struct DSPUBGBoneTransform {
+    float qx, qy, qz, qw;
+    float tx, ty, tz;
+    float sx, sy, sz;
+};
+
+static inline void ds_pubg_bone_transform_init(const uint8_t *c2w,
+                                               const DSPUBGVector &rootLoc,
+                                               float halfH,
+                                               const DSPUBGRotator &actorRot,
+                                               DSPUBGBoneTransform &xf) {
+    xf.qx = 0; xf.qy = 0; xf.qz = 0; xf.qw = 1.0f;
+    xf.tx = 0; xf.ty = 0; xf.tz = 0;
+    xf.sx = 1.0f; xf.sy = 1.0f; xf.sz = 1.0f;
+    if (c2w) {
+        memcpy(&xf.qx, c2w + 0x0, 4);
+        memcpy(&xf.qy, c2w + 0x4, 4);
+        memcpy(&xf.qz, c2w + 0x8, 4);
+        memcpy(&xf.qw, c2w + 0xC, 4);
+        memcpy(&xf.tx, c2w + 0x10, 4);
+        memcpy(&xf.ty, c2w + 0x14, 4);
+        memcpy(&xf.tz, c2w + 0x18, 4);
+        memcpy(&xf.sx, c2w + 0x20, 4);
+        memcpy(&xf.sy, c2w + 0x24, 4);
+        memcpy(&xf.sz, c2w + 0x28, 4);
+    }
+
+    if (isnan(xf.sx) || isinf(xf.sx) || xf.sx < 0.01f || xf.sx > 100.0f) xf.sx = 1.0f;
+    if (isnan(xf.sy) || isinf(xf.sy) || xf.sy < 0.01f || xf.sy > 100.0f) xf.sy = 1.0f;
+    if (isnan(xf.sz) || isinf(xf.sz) || xf.sz < 0.01f || xf.sz > 100.0f) xf.sz = 1.0f;
+
+    float meshOriginZ = rootLoc.Z - halfH;
+    float dX = xf.tx - rootLoc.X;
+    float dY = xf.ty - rootLoc.Y;
+    float distSq = dX * dX + dY * dY;
+    if (isnan(xf.tx) || isinf(xf.tx) || isnan(xf.ty) || isinf(xf.ty) || isnan(xf.tz) || isinf(xf.tz) ||
+        (fabsf(xf.tx) < 1.0f && fabsf(xf.ty) < 1.0f) || distSq > (500.0f * 500.0f)) {
+        xf.tx = rootLoc.X;
+        xf.ty = rootLoc.Y;
+        xf.tz = meshOriginZ;
+    }
+
+    float qlen2 = xf.qx * xf.qx + xf.qy * xf.qy + xf.qz * xf.qz + xf.qw * xf.qw;
+    if (!isnan(qlen2) && !isinf(qlen2) && qlen2 >= 0.5f && qlen2 <= 2.0f) {
+        float invLen = 1.0f / sqrtf(qlen2);
+        xf.qx *= invLen; xf.qy *= invLen; xf.qz *= invLen; xf.qw *= invLen;
+    } else if (!isnan(actorRot.Yaw) && !isinf(actorRot.Yaw)) {
+        const float kPi = 3.141592653589793f;
+        float radYaw = ((actorRot.Yaw - 90.0f) * kPi / 180.0f) * 0.5f;
+        xf.qx = 0.0f;
+        xf.qy = 0.0f;
+        xf.qz = sinf(radYaw);
+        xf.qw = cosf(radYaw);
+    } else {
+        xf.qx = 0.0f; xf.qy = 0.0f; xf.qz = 0.0f; xf.qw = 1.0f;
+    }
+}
+
+static inline void ds_pubg_bone_transform_apply(const DSPUBGBoneTransform &xf,
+                                                const DSPUBGVector &local,
+                                                DSPUBGVector &out) {
+    float vx = local.X * xf.sx, vy = local.Y * xf.sy, vz = local.Z * xf.sz;
+    float cx = xf.qy * vz - xf.qz * vy;
+    float cy = xf.qz * vx - xf.qx * vz;
+    float cz = xf.qx * vy - xf.qy * vx;
+    float ux = 2.0f * (cx + xf.qw * vx);
+    float uy = 2.0f * (cy + xf.qw * vy);
+    float uz = 2.0f * (cz + xf.qw * vz);
+
+    out.X = vx + (xf.qy * uz - xf.qz * uy) + xf.tx;
+    out.Y = vy + (xf.qz * ux - xf.qx * uz) + xf.ty;
+    out.Z = vz + (xf.qx * uy - xf.qy * ux) + xf.tz;
+}
+
 static void ds_pubg_tick_impl(void) {
     if (!ds_pubg_attach()) {
         return;
@@ -2796,19 +2955,7 @@ static void ds_pubg_tick_impl(void) {
     float camAspect = 0.0f;
 
     if (cameraManager) {
-        uint64_t cachePov = cameraManager + 0x520ULL + 0x10ULL;
-        DSPUBGVector cLoc = {};
-        DSPUBGRotator cRot = {};
-        float cFOV = 0.0f;
-        if (ds_pubg_read(cachePov + kDSPUBGPOVLocationOffset, &cLoc, sizeof(cLoc)) &&
-            ds_pubg_read(cachePov + kDSPUBGPOVRotationOffset, &cRot, sizeof(cRot)) &&
-            ds_pubg_read(cachePov + kDSPUBGPOVFOVOffset, &cFOV, sizeof(cFOV)) &&
-            !isnan(cLoc.X) && !isinf(cLoc.X) && (fabsf(cLoc.X) > 1.0f || fabsf(cLoc.Y) > 1.0f) &&
-            !isnan(cRot.Pitch) && !isnan(cRot.Yaw) && cFOV >= 20.0f && cFOV <= 160.0f) {
-            camLoc = cLoc;
-            camRot = cRot;
-            camFOV = cFOV;
-        } else {
+        if (!ds_pubg_read_cache_pov(cameraManager, camLoc, camRot, camFOV)) {
             uint64_t pov = cameraManager + kDSPUBGCameraViewTargetOffset + kDSPUBGViewTargetPOVOffset;
             ds_pubg_read(pov + kDSPUBGPOVLocationOffset, &camLoc, sizeof(camLoc));
             ds_pubg_read(pov + kDSPUBGPOVRotationOffset, &camRot, sizeof(camRot));
@@ -2875,13 +3022,20 @@ static void ds_pubg_tick_impl(void) {
         return;
     }
 
+    const bool anyItemOrVehicleEnabled =
+        (g_pubgEspVehicle || g_pubgEspCrate || g_pubgEspScope || g_pubgEspDrug ||
+         g_pubgEspFlareGun ||
+         g_pubgEspWeaponAR || g_pubgEspWeaponSMG || g_pubgEspWeaponShotgun || g_pubgEspWeaponSniper ||
+         g_pubgEspArmorLv1 || g_pubgEspArmorLv2 || g_pubgEspArmorLv3 || g_pubgEspAmmo);
+
     DSPUBGProjectedPlayer staging[kDSPUBGMaxPlayers] = {};
     int publishedCount = 0;
     int enemyCount = 0;
     int botCount = 0;
     int total360EnemyCount = 0;
     int total360BotCount = 0;
-    std::vector<uint64_t> seenPawns;
+    DSPUBGFlatSet seenPawns;
+    seenPawns.reset();
 
     DSPUBGProjectedGrenade grenadeStaging[kDSPUBGMaxGrenades * 2];
     int grenadeStagingCount = 0;
@@ -2889,16 +3043,14 @@ static void ds_pubg_tick_impl(void) {
 
     auto processPawn = [&](uint64_t pawn, uint64_t psHint, bool knownBot) -> bool {
         if (!pawn || pawn == localPawn || !ds_pubg_valid(pawn)) return false;
-        for (uint64_t seen : seenPawns) {
-            if (seen == pawn) return false;
-        }
+        if (seenPawns.contains(pawn)) return false;
 
         uint32_t cSlot = ds_pubg_actor_cache_hash(pawn);
         DSPUBGActorCacheEntry &cEntry = g_dspubgActorCache[cSlot];
         bool cacheValid = ds_pubg_cache_entry_valid(cEntry, pawn);
         bool isTrainingTarget = false;
         if (cacheValid) {
-            if (cEntry.isScenery && !psHint) {
+            if ((cEntry.isScenery || cEntry.itemCat != DSPUBGItemCategoryNone) && !psHint) {
                 return false;
             }
             if (cEntry.isPawn) {
@@ -3084,7 +3236,7 @@ static void ds_pubg_tick_impl(void) {
             teamId = -1;
         }
 
-        seenPawns.push_back(pawn);
+        seenPawns.insert(pawn);
 
         DSPUBGVector rootLoc = {};
         if (!ds_pubg_read_world_loc(rootComp, rootLoc, true)) {
@@ -3284,29 +3436,33 @@ static void ds_pubg_tick_impl(void) {
                         p.distanceMeters = dist;
                         p.isVisible = true;
 
-                        float extZ = isKnocked ? 25.0f : halfH;
-                        float extXY = isKnocked ? 35.0f : 40.0f;
-                        DSPUBGVector c3d[8] = {
-                            { rootLoc.X - extXY, rootLoc.Y - extXY, rootLoc.Z - extZ },
-                            { rootLoc.X + extXY, rootLoc.Y - extXY, rootLoc.Z - extZ },
-                            { rootLoc.X + extXY, rootLoc.Y + extXY, rootLoc.Z - extZ },
-                            { rootLoc.X - extXY, rootLoc.Y + extXY, rootLoc.Z - extZ },
-                            { rootLoc.X - extXY, rootLoc.Y - extXY, rootLoc.Z + extZ },
-                            { rootLoc.X + extXY, rootLoc.Y - extXY, rootLoc.Z + extZ },
-                            { rootLoc.X + extXY, rootLoc.Y + extXY, rootLoc.Z + extZ },
-                            { rootLoc.X - extXY, rootLoc.Y + extXY, rootLoc.Z + extZ },
-                        };
-                        bool c3dOk = true;
-                        for (int c = 0; c < 8; c++) {
-                            float csx = 0, csy = 0, cdist = 0;
-                            if (ds_pubg_cam_basis_project(basis, c3d[c], csx, csy, cdist)) {
-                                p.boxCorners[c] = CGPointMake(csx, csy);
-                            } else {
-                                c3dOk = false;
-                                break;
+                        if (g_pubgEspBox) {
+                            float extZ = isKnocked ? 25.0f : halfH;
+                            float extXY = isKnocked ? 35.0f : 40.0f;
+                            DSPUBGVector c3d[8] = {
+                                { rootLoc.X - extXY, rootLoc.Y - extXY, rootLoc.Z - extZ },
+                                { rootLoc.X + extXY, rootLoc.Y - extXY, rootLoc.Z - extZ },
+                                { rootLoc.X + extXY, rootLoc.Y + extXY, rootLoc.Z - extZ },
+                                { rootLoc.X - extXY, rootLoc.Y + extXY, rootLoc.Z - extZ },
+                                { rootLoc.X - extXY, rootLoc.Y - extXY, rootLoc.Z + extZ },
+                                { rootLoc.X + extXY, rootLoc.Y - extXY, rootLoc.Z + extZ },
+                                { rootLoc.X + extXY, rootLoc.Y + extXY, rootLoc.Z + extZ },
+                                { rootLoc.X - extXY, rootLoc.Y + extXY, rootLoc.Z + extZ },
+                            };
+                            bool c3dOk = true;
+                            for (int c = 0; c < 8; c++) {
+                                float csx = 0, csy = 0, cdist = 0;
+                                if (ds_pubg_cam_basis_project(basis, c3d[c], csx, csy, cdist)) {
+                                    p.boxCorners[c] = CGPointMake(csx, csy);
+                                } else {
+                                    c3dOk = false;
+                                    break;
+                                }
                             }
+                            p.has3DBox = c3dOk;
+                        } else {
+                            p.has3DBox = false;
                         }
-                        p.has3DBox = c3dOk;
 
                         p.isOccluded = false;
                     }
@@ -3316,9 +3472,15 @@ static void ds_pubg_tick_impl(void) {
 
         if (onScreen) {
             if (!cacheValid || cEntry.infoActor != pawn) {
+                cEntry.infoActor = pawn;
+                cEntry.cachedHasName = false;
+                cEntry.cachedHasInfoNation = false;
+                cEntry.cachedName[0] = '\0';
+                cEntry.cachedNation[0] = '\0';
+                cEntry.cachedPlayerKey = ds_pubg_read_u32(pawn + kDSPUBGCharacterPlayerKeyOffset);
+            }
+            if (g_pubgEspName && !cEntry.cachedHasName) {
                 char resolvedName[32] = {0};
-                char resolvedNation[16] = {0};
-
                 if (!ds_pubg_read_fstring_nick(pawn + kDSPUBGCharacterPlayerNameOffset, resolvedName, sizeof(resolvedName))) {
                     if (ps && ds_pubg_valid(ps)) {
                         ds_pubg_read_fstring_nick(ps + kDSPUBGPlayerStatePlayerNameOffset, resolvedName, sizeof(resolvedName));
@@ -3327,21 +3489,27 @@ static void ds_pubg_tick_impl(void) {
                 if (resolvedName[0] == '\0') {
                     strncpy(resolvedName, isAI ? "Bot" : "Enemy", sizeof(resolvedName) - 1);
                 }
-                if (!isAI && resolvedNation[0] == '\0') {
-                    if (!ds_pubg_read_fstring_nation(pawn + kDSPUBGCharacterNationOffset, resolvedNation, sizeof(resolvedNation))) {
-                        if (ps && ds_pubg_valid(ps)) {
-                            ds_pubg_read_fstring_nation(ps + kDSPUBGPlayerStateNationOffset, resolvedNation, sizeof(resolvedNation));
-                        }
+                memcpy(cEntry.cachedName, resolvedName, sizeof(cEntry.cachedName));
+                cEntry.cachedHasName = true;
+            }
+            if (g_pubgEspFlag && !isAI && !cEntry.cachedHasInfoNation) {
+                char resolvedNation[16] = {0};
+                if (!ds_pubg_read_fstring_nation(pawn + kDSPUBGCharacterNationOffset, resolvedNation, sizeof(resolvedNation))) {
+                    if (ps && ds_pubg_valid(ps)) {
+                        ds_pubg_read_fstring_nation(ps + kDSPUBGPlayerStateNationOffset, resolvedNation, sizeof(resolvedNation));
                     }
                 }
-
-                memcpy(cEntry.cachedName, resolvedName, sizeof(cEntry.cachedName));
                 memcpy(cEntry.cachedNation, resolvedNation, sizeof(cEntry.cachedNation));
-                cEntry.cachedPlayerKey = ds_pubg_read_u32(pawn + kDSPUBGCharacterPlayerKeyOffset);
-                cEntry.infoActor = pawn;
+                cEntry.cachedHasInfoNation = true;
             }
-            memcpy(p.name, cEntry.cachedName, sizeof(p.name));
-            memcpy(p.nation, cEntry.cachedNation, sizeof(p.nation));
+            if (cEntry.cachedHasName) {
+                memcpy(p.name, cEntry.cachedName, sizeof(p.name));
+            } else {
+                strncpy(p.name, isAI ? "Bot" : "Enemy", sizeof(p.name) - 1);
+            }
+            if (cEntry.cachedHasInfoNation) {
+                memcpy(p.nation, cEntry.cachedNation, sizeof(p.nation));
+            }
             p.playerKey = cEntry.cachedPlayerKey;
 
             p.hasSkeleton = false;
@@ -3350,8 +3518,17 @@ static void ds_pubg_tick_impl(void) {
             if (meshComp && ds_pubg_valid(meshComp)) {
                 uint32_t bCount = 0;
                 uint32_t resolvedOff = 0;
-                if (ds_pubg_find_bone_array(meshComp, &boneData, &bCount, &resolvedOff) &&
-                    boneData && bCount >= 20) {
+                bool foundBones = false;
+                if (cacheValid && cEntry.boneOffset != 0) {
+                    if (ds_pubg_test_bone_offset(meshComp, cEntry.boneOffset, &boneData, &bCount)) {
+                        resolvedOff = cEntry.boneOffset;
+                        foundBones = true;
+                    }
+                }
+                if (!foundBones && ds_pubg_find_bone_array(meshComp, &boneData, &bCount, &resolvedOff)) {
+                    foundBones = true;
+                }
+                if (foundBones && boneData && bCount >= 20) {
                     cEntry.boneData = boneData;
                     cEntry.boneCount = bCount;
                     cEntry.boneOffset = resolvedOff;
@@ -3521,12 +3698,14 @@ static void ds_pubg_tick_impl(void) {
 
                         uint8_t c2w[48] = {0};
                         ds_pubg_read_c2w(meshComp, rootLoc, halfH, c2w);
+                        DSPUBGBoneTransform boneXf;
+                        ds_pubg_bone_transform_init(c2w, rootLoc, halfH, actorRot, boneXf);
 
                         int okBones = 0;
                         for (int i = 0; i < 15; i++) {
                             if (localsValid[i]) {
                                 DSPUBGVector world = {};
-                                ds_pubg_bone_world_from_local(c2w, rootLoc, halfH, actorRot, &locals[i], &world);
+                                ds_pubg_bone_transform_apply(boneXf, locals[i], world);
                                 float sx_proj = 0, sy_proj = 0, d_proj = 0;
                                 if (ds_pubg_cam_basis_project(basis, world, sx_proj, sy_proj, d_proj)) {
                                     p.skeleton[i] = { sx_proj, sy_proj, true };
@@ -3539,7 +3718,7 @@ static void ds_pubg_tick_impl(void) {
                             DSPUBGVector headTopLocal = locals[0];
                             headTopLocal.Z += 7.0f;
                             DSPUBGVector worldHeadTop = {};
-                            ds_pubg_bone_world_from_local(c2w, rootLoc, halfH, actorRot, &headTopLocal, &worldHeadTop);
+                            ds_pubg_bone_transform_apply(boneXf, headTopLocal, worldHeadTop);
                             float sx_ht = 0, sy_ht = 0, d_ht = 0;
                             if (ds_pubg_cam_basis_project(basis, worldHeadTop, sx_ht, sy_ht, d_ht)) {
                                 p.skeleton[15] = { sx_ht, sy_ht, true };
@@ -3683,6 +3862,7 @@ static void ds_pubg_tick_impl(void) {
                 break;
             }
         }
+        double nowTime = CACurrentMediaTime();
         if (histSlot < 0) {
             for (int h = 0; h < 16; h++) {
                 if (s_grenadeHistories[h].actor == 0 || (s_grenadeTickCounter - s_grenadeHistories[h].lastSeenTick) > 3) {
@@ -3691,8 +3871,8 @@ static void ds_pubg_tick_impl(void) {
                     s_grenadeHistories[h].actor = actor;
                     s_grenadeHistories[h].type = gType;
                     s_grenadeHistories[h].lastLoc = rootLoc;
-                    s_grenadeHistories[h].lastTimestamp = CACurrentMediaTime();
-                    s_grenadeHistories[h].firstSeenTimestamp = s_grenadeHistories[h].lastTimestamp;
+                    s_grenadeHistories[h].lastTimestamp = nowTime;
+                    s_grenadeHistories[h].firstSeenTimestamp = nowTime;
                     s_grenadeHistories[h].lastSeenTick = s_grenadeTickCounter;
                     s_grenadeHistories[h].groundZ = (basis.lz - 90.0f);
                     break;
@@ -3723,12 +3903,12 @@ static void ds_pubg_tick_impl(void) {
                     hist.trail[29] = rootLoc;
                 }
             }
-            if (hist.firstSeenTimestamp == 0.0) hist.firstSeenTimestamp = CACurrentMediaTime();
+            if (hist.firstSeenTimestamp == 0.0) hist.firstSeenTimestamp = nowTime;
             if (hist.trailCount == 0 && hist.groundZ == 0.0f) {
                 hist.groundZ = rootLoc.Z - 140.0f;
             }
             hist.lastLoc = rootLoc;
-            hist.lastTimestamp = CACurrentMediaTime();
+            hist.lastTimestamp = nowTime;
         }
 
         float sx = 0, sy = 0, dist = 0;
@@ -3757,7 +3937,6 @@ static void ds_pubg_tick_impl(void) {
         }
         pg.totalFuseSeconds = maxFuse;
 
-        double nowTime = CACurrentMediaTime();
         double elapsed = (histSlot >= 0 && s_grenadeHistories[histSlot].firstSeenTimestamp > 0.0) ? (nowTime - s_grenadeHistories[histSlot].firstSeenTimestamp) : 0.0;
 
         float fuseLeft = maxFuse - (float)elapsed;
@@ -3811,10 +3990,20 @@ static void ds_pubg_tick_impl(void) {
             }
         }
 
+        static float s_grenadeCos[kDSPUBGCirclePoints];
+        static float s_grenadeSin[kDSPUBGCirclePoints];
+        static dispatch_once_t s_grenadeTrigOnce;
+        dispatch_once(&s_grenadeTrigOnce, ^{
+            for (int k = 0; k < kDSPUBGCirclePoints; k++) {
+                float theta = (float)k / (float)kDSPUBGCirclePoints * 2.0f * (float)M_PI;
+                s_grenadeCos[k] = cosf(theta);
+                s_grenadeSin[k] = sinf(theta);
+            }
+        });
+
         for (int k = 0; k < kDSPUBGCirclePoints; k++) {
-            float theta = (float)k / (float)kDSPUBGCirclePoints * 2.0f * (float)M_PI;
-            float ca = cosf(theta);
-            float sa = sinf(theta);
+            float ca = s_grenadeCos[k];
+            float sa = s_grenadeSin[k];
 
             DSPUBGVector cptOut = { rootLoc.X + rOuter * ca, rootLoc.Y + rOuter * sa, rootLoc.Z };
             float csx = 0, csy = 0, cdist = 0;
@@ -3882,24 +4071,21 @@ static void ds_pubg_tick_impl(void) {
     int stagedVehicleCount = 0;
 
     auto processItemOrVehicle = [&](uint64_t actor) {
-        if (itemStagingCount >= (kDSPUBGMaxItems * 2)) return;
-        if (!g_pubgEspVehicle && !g_pubgEspCrate && !g_pubgEspScope && !g_pubgEspDrug &&
-            !g_pubgEspFlareGun && !g_pubgEspGrenade &&
-            !g_pubgEspWeaponAR && !g_pubgEspWeaponSMG && !g_pubgEspWeaponShotgun && !g_pubgEspWeaponSniper &&
-            !g_pubgEspArmorLv1 && !g_pubgEspArmorLv2 && !g_pubgEspArmorLv3 && !g_pubgEspAmmo) {
-            return;
-        }
+        if (!anyItemOrVehicleEnabled || itemStagingCount >= (kDSPUBGMaxItems * 2)) return;
 
         uint32_t cSlot = ds_pubg_actor_cache_hash(actor);
         DSPUBGActorCacheEntry &cEntry = g_dspubgActorCache[cSlot];
-        if (cEntry.actor == actor) {
+        bool itemCacheValid = ds_pubg_cache_entry_valid(cEntry, actor);
+        if (itemCacheValid) {
             if (cEntry.isScenery) return;
             if (cEntry.itemCat != DSPUBGItemCategoryNone) {
                 if (!ds_pubg_is_item_type_enabled(cEntry.itemCat, cEntry.itemName)) return;
             }
         }
 
-        if (localPawn) {
+        if (ds_pubg_smart_is_skipped(actor)) return;
+
+        if (localPawn && !(itemCacheValid && cEntry.itemCat != DSPUBGItemCategoryNone)) {
             uint64_t inst = ds_pubg_read_ptr(actor + 0x138ULL);
             uint64_t own = ds_pubg_read_ptr(actor + 0x140ULL);
             if (inst == localPawn || own == localPawn) {
@@ -3907,10 +4093,8 @@ static void ds_pubg_tick_impl(void) {
             }
         }
 
-        if (ds_pubg_smart_is_skipped(actor)) return;
-
         DSPUBGVector rootLoc = {};
-        uint64_t rootComp = ds_pubg_read_ptr(actor + kDSPUBGActorRootComponentOffset);
+        uint64_t rootComp = (itemCacheValid && cEntry.rootComp) ? cEntry.rootComp : ds_pubg_read_ptr(actor + kDSPUBGActorRootComponentOffset);
         if (!rootComp || !ds_pubg_valid(rootComp)) {
             rootComp = ds_pubg_read_ptr(actor + 0x180ULL);
         }
@@ -3948,7 +4132,6 @@ static void ds_pubg_tick_impl(void) {
 
         char displayName[36] = {0};
         DSPUBGItemCategory cat = DSPUBGItemCategoryNone;
-        bool itemCacheValid = ds_pubg_cache_entry_valid(cEntry, actor);
         if (itemCacheValid && cEntry.itemCat != DSPUBGItemCategoryNone) {
             cat = cEntry.itemCat;
             strncpy(displayName, cEntry.itemName, sizeof(displayName) - 1);
@@ -3991,6 +4174,7 @@ static void ds_pubg_tick_impl(void) {
             cEntry.isScenery = false;
             cEntry.isPawn = false;
             cEntry.itemCat = cat;
+            cEntry.rootComp = rootComp;
             strncpy(cEntry.itemName, displayName, sizeof(cEntry.itemName) - 1);
             cEntry.itemName[sizeof(cEntry.itemName) - 1] = '\0';
         }
@@ -4085,24 +4269,32 @@ static void ds_pubg_tick_impl(void) {
                 for (uint32_t i = 0; i < playerCount; i++) {
                     uint64_t ps = playerStates[i];
                     if (!ps || !ds_pubg_valid(ps)) continue;
-                    uint64_t pawn = ds_pubg_read_ptr(ps + kDSPUBGPlayerStatePawnPrivateOffset);
+                    uint8_t psBuf[0x54];
+                    uint64_t pawn = 0;
+                    uint8_t botByte = 0;
+                    if (ds_pubg_read(ps + kDSPUBGPlayerStateIsABotOffset, psBuf, sizeof(psBuf))) {
+                        botByte = psBuf[0];
+                        memcpy(&pawn, psBuf + (kDSPUBGPlayerStatePawnPrivateOffset - kDSPUBGPlayerStateIsABotOffset), sizeof(pawn));
+                    } else {
+                        pawn = ds_pubg_read_ptr(ps + kDSPUBGPlayerStatePawnPrivateOffset);
+                        if (!pawn) continue;
+                        botByte = ds_pubg_read_u8(ps + kDSPUBGPlayerStateIsABotOffset);
+                    }
                     if (!pawn) continue;
-                    uint8_t botByte = ds_pubg_read_u8(ps + kDSPUBGPlayerStateIsABotOffset);
                     paEntries.push_back({ pawn, ps, (botByte & 0x4) != 0 });
                 }
             }
         }
     }
 
-    auto isKnownPawn = [&](uint64_t actor) -> bool {
-        for (const auto &e : paEntries) {
-            if (e.pawn == actor) return true;
-        }
-        for (uint64_t tp : s_trackedLevelPawns) {
-            if (tp == actor) return true;
-        }
-        return false;
-    };
+    DSPUBGFlatSet knownPawnSet;
+    knownPawnSet.reset();
+    for (const auto &e : paEntries) {
+        knownPawnSet.insert(e.pawn);
+    }
+    for (uint64_t tp : s_trackedLevelPawns) {
+        knownPawnSet.insert(tp);
+    }
 
     auto collectActorsFromLevel = [&](uint64_t lvl, bool isPersistent) {
         if (!lvl || !ds_pubg_valid(lvl)) return;
@@ -4138,7 +4330,7 @@ static void ds_pubg_tick_impl(void) {
                 for (uint32_t i = 0; i < actorsCount; i++) {
                     uint64_t actor = s_levelActors[i];
                     if (!actor || actor == localPawn || !ds_pubg_valid(actor)) continue;
-                    if (isKnownPawn(actor)) continue;
+                    if (knownPawnSet.contains(actor)) continue;
 
                     uint32_t cSlot = ds_pubg_actor_cache_hash(actor);
                     DSPUBGActorCacheEntry &cEntry = g_dspubgActorCache[cSlot];
@@ -4147,11 +4339,14 @@ static void ds_pubg_tick_impl(void) {
                             continue;
                         }
                         if (cEntry.itemCat != DSPUBGItemCategoryNone) {
-                            if (isPersistent) processItemOrVehicle(actor);
+                            if (isPersistent && anyItemOrVehicleEnabled) processItemOrVehicle(actor);
                             continue;
                         }
                         if (cEntry.isPawn) {
-                            if (s_trackedLevelPawns.size() < 256) s_trackedLevelPawns.push_back(actor);
+                            if (s_trackedLevelPawns.size() < 256) {
+                                s_trackedLevelPawns.push_back(actor);
+                                knownPawnSet.insert(actor);
+                            }
                             continue;
                         }
                     }
@@ -4159,14 +4354,17 @@ static void ds_pubg_tick_impl(void) {
                     if (!processPawn(actor, 0, false)) {
                         if (!isPersistent) continue;
                         if (!processGrenade(actor)) {
-                            processItemOrVehicle(actor);
+                            if (anyItemOrVehicleEnabled) processItemOrVehicle(actor);
                         } else {
                             bool alreadyG = false;
                             for (uint64_t tg : s_trackedLevelGrenades) { if (tg == actor) { alreadyG = true; break; } }
                             if (!alreadyG && s_trackedLevelGrenades.size() < 16) s_trackedLevelGrenades.push_back(actor);
                         }
                     } else {
-                        if (s_trackedLevelPawns.size() < 256) s_trackedLevelPawns.push_back(actor);
+                        if (s_trackedLevelPawns.size() < 256) {
+                            s_trackedLevelPawns.push_back(actor);
+                            knownPawnSet.insert(actor);
+                        }
                     }
                 }
             }
@@ -4194,8 +4392,14 @@ static void ds_pubg_tick_impl(void) {
             if (s_cachedWorldLevelCount != prevLevels) {
                 s_sublevelCursor = 1;
             }
-            for (uint32_t li = 1; li < s_cachedWorldLevelCount; li++) {
-                collectActorsFromLevel(s_cachedWorldLevels[li], false);
+            if (s_cachedWorldLevelCount > 1) {
+                uint32_t subCount = s_cachedWorldLevelCount - 1;
+                uint32_t batch = subCount < 4 ? subCount : 4;
+                for (uint32_t b = 0; b < batch; b++) {
+                    uint32_t li = 1 + ((s_sublevelCursor - 1 + b) % subCount);
+                    collectActorsFromLevel(s_cachedWorldLevels[li], false);
+                }
+                s_sublevelCursor = 1 + ((s_sublevelCursor - 1 + batch) % subCount);
             }
         }
         s_cachedLootCount = 0;
@@ -4220,27 +4424,24 @@ static void ds_pubg_tick_impl(void) {
             }
             s_sublevelCursor = 1 + ((s_sublevelCursor - 1 + batch) % subCount);
         }
-        for (size_t vi = 0; vi < s_trackedLevelVehicles.size(); ) {
-            uint64_t tv = s_trackedLevelVehicles[vi];
-            if (!tv || !ds_pubg_valid(tv)) {
-                s_trackedLevelVehicles.erase(s_trackedLevelVehicles.begin() + vi);
-                continue;
+        if (anyItemOrVehicleEnabled && g_pubgEspVehicle) {
+            for (size_t vi = 0; vi < s_trackedLevelVehicles.size(); ) {
+                uint64_t tv = s_trackedLevelVehicles[vi];
+                if (!tv || !ds_pubg_valid(tv)) {
+                    s_trackedLevelVehicles.erase(s_trackedLevelVehicles.begin() + vi);
+                    continue;
+                }
+                processItemOrVehicle(tv);
+                vi++;
             }
-            processItemOrVehicle(tv);
-            vi++;
         }
     }
 
     if (cameraManager) {
-        uint64_t cachePov = cameraManager + 0x520ULL + 0x10ULL;
         DSPUBGVector freshLoc = {};
         DSPUBGRotator freshRot = {};
         float freshFOV = 0.0f;
-        if (ds_pubg_read(cachePov + kDSPUBGPOVLocationOffset, &freshLoc, sizeof(freshLoc)) &&
-            ds_pubg_read(cachePov + kDSPUBGPOVRotationOffset, &freshRot, sizeof(freshRot)) &&
-            ds_pubg_read(cachePov + kDSPUBGPOVFOVOffset, &freshFOV, sizeof(freshFOV)) &&
-            !isnan(freshLoc.X) && !isinf(freshLoc.X) && (fabsf(freshLoc.X) > 1.0f || fabsf(freshLoc.Y) > 1.0f) &&
-            !isnan(freshRot.Pitch) && !isnan(freshRot.Yaw) && freshFOV >= 20.0f && freshFOV <= 160.0f) {
+        if (ds_pubg_read_cache_pov(cameraManager, freshLoc, freshRot, freshFOV)) {
             DSPUBGCamBasis freshBasis = {};
             if (ds_pubg_cam_basis_build(freshLoc, freshRot, freshFOV, screenW, screenH, freshBasis)) {
                 basis = freshBasis;
@@ -4248,7 +4449,7 @@ static void ds_pubg_tick_impl(void) {
         }
     }
 
-    if (!needFullLevelScan) {
+    if (!needFullLevelScan && anyItemOrVehicleEnabled) {
         for (int i = 0; i < s_cachedLootCount && itemStagingCount < kDSPUBGMaxItems * 2; i++) {
             const DSPUBGCachedLoot &cl = s_cachedLoot[i];
             if (!cl.hasWorldLoc) continue;
@@ -4287,14 +4488,7 @@ static void ds_pubg_tick_impl(void) {
             s_trackedLevelPawns.erase(s_trackedLevelPawns.begin() + pi);
             continue;
         }
-        bool alreadyProcessed = false;
-        for (uint64_t seen : seenPawns) {
-            if (seen == tp) {
-                alreadyProcessed = true;
-                break;
-            }
-        }
-        if (alreadyProcessed) {
+        if (seenPawns.contains(tp)) {
             pi++;
             continue;
         }
