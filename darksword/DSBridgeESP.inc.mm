@@ -1594,7 +1594,7 @@ static void ds_hosted_apply_pubg(void) {
                 {2, 12}, {12, 13}, {13, 14} // Pelvis <-> ThighL <-> CalfL <-> FootL
             };
             const int boneCount = (int)(sizeof(bonePairs) / sizeof(bonePairs[0]));
-            const float maxAllowed = fmaxf(fmaxf(p.boxHeight, p.boxWidth) * 1.25f, 120.0f);
+            const float maxAllowed = fmaxf(fmaxf(p.boxHeight, p.boxWidth) * 0.95f, 28.0f);
             auto validJoint = [](const DSPUBGJoint &j) -> bool {
                 return j.valid && isfinite(j.x) && isfinite(j.y) &&
                        fabsf(j.x) < 10000.0f && fabsf(j.y) < 10000.0f;

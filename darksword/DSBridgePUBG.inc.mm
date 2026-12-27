@@ -100,6 +100,8 @@ struct DSPUBGActorCacheEntry {
     uint64_t boneData;
     uint32_t boneCount;
     uint32_t boneOffset;
+    bool cachedBonesResolved;
+    int8_t cachedJoints[15];
     uint64_t infoActor;
     char cachedName[32];
     char cachedNation[16];
@@ -2058,12 +2060,7 @@ static bool ds_pubg_read_c2w(uint64_t meshComp, const DSPUBGVector &rootLoc, flo
         }
     }
 
-    if (ds_pubg_read(meshComp + 0x210ULL, outC2W, 48)) {
-        return true;
-    }
-    if (ds_pubg_read(meshComp + 0x208ULL, outC2W, 48)) {
-        return true;
-    }
+    memset(outC2W, 0, 48);
     return false;
 }
 
@@ -2768,9 +2765,9 @@ static inline void ds_pubg_bone_transform_init(const uint8_t *c2w,
         memcpy(&xf.sz, c2w + 0x28, 4);
     }
 
-    if (isnan(xf.sx) || isinf(xf.sx) || xf.sx < 0.01f || xf.sx > 100.0f) xf.sx = 1.0f;
-    if (isnan(xf.sy) || isinf(xf.sy) || xf.sy < 0.01f || xf.sy > 100.0f) xf.sy = 1.0f;
-    if (isnan(xf.sz) || isinf(xf.sz) || xf.sz < 0.01f || xf.sz > 100.0f) xf.sz = 1.0f;
+    if (isnan(xf.sx) || isinf(xf.sx) || xf.sx < 0.5f || xf.sx > 2.0f) xf.sx = 1.0f;
+    if (isnan(xf.sy) || isinf(xf.sy) || xf.sy < 0.5f || xf.sy > 2.0f) xf.sy = 1.0f;
+    if (isnan(xf.sz) || isinf(xf.sz) || xf.sz < 0.5f || xf.sz > 2.0f) xf.sz = 1.0f;
 
     float meshOriginZ = rootLoc.Z - halfH;
     float dX = xf.tx - rootLoc.X;
@@ -3210,6 +3207,7 @@ static void ds_pubg_tick_impl(void) {
             cEntry.boneData = 0;
             cEntry.boneCount = 0;
             cEntry.boneOffset = 0;
+            cEntry.cachedBonesResolved = false;
             cEntry.metaActor = 0;
             cEntry.metaPs = 0;
             cEntry.infoActor = 0;
@@ -3544,7 +3542,18 @@ static void ds_pubg_tick_impl(void) {
                 uint32_t resolvedOff = 0;
                 bool foundBones = false;
                 if (cacheValid && cEntry.boneOffset != 0) {
-                    if (ds_pubg_test_bone_offset(meshComp, cEntry.boneOffset, &boneData, &bCount)) {
+                    if (cEntry.boneOffset == 0xA30U || cEntry.boneOffset == 0xA40U) {
+                        int32_t rd = ds_pubg_read_bone_idx(meshComp);
+                        uint32_t first = (rd == 1) ? 0xA40U : 0xA30U;
+                        uint32_t second = (rd == 1) ? 0xA30U : 0xA40U;
+                        if (ds_pubg_test_bone_offset(meshComp, first, &boneData, &bCount)) {
+                            resolvedOff = first;
+                            foundBones = true;
+                        } else if (ds_pubg_test_bone_offset(meshComp, second, &boneData, &bCount)) {
+                            resolvedOff = second;
+                            foundBones = true;
+                        }
+                    } else if (ds_pubg_test_bone_offset(meshComp, cEntry.boneOffset, &boneData, &bCount)) {
                         resolvedOff = cEntry.boneOffset;
                         foundBones = true;
                     }
@@ -3553,6 +3562,9 @@ static void ds_pubg_tick_impl(void) {
                     foundBones = true;
                 }
                 if (foundBones && boneData && bCount >= 20) {
+                    if (cEntry.boneCount != bCount) {
+                        cEntry.cachedBonesResolved = false;
+                    }
                     cEntry.boneData = boneData;
                     cEntry.boneCount = bCount;
                     cEntry.boneOffset = resolvedOff;
@@ -3563,6 +3575,9 @@ static void ds_pubg_tick_impl(void) {
 
                 if (boneData && bCount >= 20) {
                     g_dspubgLastBoneOff = resolvedOff;
+
+                    uint8_t c2w[48] = {0};
+                    bool hasC2W = ds_pubg_read_c2w(meshComp, rootLoc, halfH, c2w);
 
                     uint8_t boneBuf[68 * 48];
                     uint32_t needReadCount = (bCount > 68) ? 68 : bCount;
@@ -3577,6 +3592,7 @@ static void ds_pubg_tick_impl(void) {
                             memcpy(&outV.Z, boneEntry + 0x18, 4);
                             if (isnan(outV.X) || isinf(outV.X) || isnan(outV.Y) || isinf(outV.Y) || isnan(outV.Z) || isinf(outV.Z)) return false;
                             if (fabsf(outV.X) < 0.01f && fabsf(outV.Y) < 0.01f && fabsf(outV.Z) < 0.01f) return false;
+                            if (fabsf(outV.X) > 260.0f || fabsf(outV.Y) > 260.0f || fabsf(outV.Z) > 280.0f) return false;
                             return true;
                         };
 
@@ -3586,117 +3602,135 @@ static void ds_pubg_tick_impl(void) {
                         };
                         (void)dist3D;
 
-                        int bHead = 6, bNeck = 5, bPelvis = 1;
-                        int bUprR = -1, bLwrR = -1, bHandR = -1;
-                        int bUprL = -1, bLwrL = -1, bHandL = -1;
-                        int bThighR = -1, bCalfR = -1, bFootR = -1;
-                        int bThighL = -1, bCalfL = -1, bFootL = -1;
+                        int jointIndices[15] = {6, 5, 1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
 
-                        if (needReadCount < 35) {
-                            bHead = 6; bNeck = 5; bPelvis = 1;
-                            DSPUBGVector armA = {}, armB = {};
-                            getBoneLocal(12, armA);
-                            getBoneLocal(8, armB);
-                            if (armA.Y >= armB.Y) {
-                                bUprR = 12; bLwrR = 13; bHandR = 14;
-                                bUprL = 8;  bLwrL = 9;  bHandL = 10;
-                            } else {
-                                bUprR = 8;  bLwrR = 9;  bHandR = 10;
-                                bUprL = 12; bLwrL = 13; bHandL = 14;
-                            }
-
-                            DSPUBGVector legA = {}, legB = {};
-                            getBoneLocal(19, legA);
-                            getBoneLocal(15, legB);
-                            if (legA.Y >= legB.Y) {
-                                bThighR = 19; bCalfR = 20; bFootR = 21;
-                                bThighL = 15; bCalfL = 16; bFootL = 17;
-                            } else {
-                                bThighR = 15; bCalfR = 16; bFootR = 17;
-                                bThighL = 19; bCalfL = 20; bFootL = 21;
+                        if (cacheValid && cEntry.cachedBonesResolved) {
+                            for (int i = 0; i < 15; i++) {
+                                jointIndices[i] = (int)cEntry.cachedJoints[i];
                             }
                         } else {
-                            bHead = 6; bNeck = 5; bPelvis = 1;
+                            int bHead = 6, bNeck = 5, bPelvis = 1;
+                            int bUprR = -1, bLwrR = -1, bHandR = -1;
+                            int bUprL = -1, bLwrL = -1, bHandL = -1;
+                            int bThighR = -1, bCalfR = -1, bFootR = -1;
+                            int bThighL = -1, bCalfL = -1, bFootL = -1;
+                            bool lockJoints = false;
 
-                            bUprR = 13; bLwrR = 15; bHandR = 16;
-                            bUprL = 34; bLwrL = 36; bHandL = 37;
-                            DSPUBGVector armA = {}, armB = {};
-                            if (getBoneLocal(13, armA) && getBoneLocal(34, armB)) {
-                                if (armA.Y < armB.Y) {
-                                    bUprR = 34; bLwrR = 36; bHandR = 37;
-                                    bUprL = 13; bLwrL = 15; bHandL = 16;
-                                }
-                            }
-
-                            struct LegPairCandidate {
-                                int r[3];
-                                int l[3];
-                            };
-                            const LegPairCandidate legCandidates[] = {
-                                { {57, 58, 59}, {53, 54, 55} },
-                                { {55, 56, 57}, {59, 60, 61} },
-                                { {58, 59, 60}, {55, 56, 57} },
-                                { {59, 60, 61}, {55, 56, 57} }
-                            };
-                            const int numCandidates = (int)(sizeof(legCandidates) / sizeof(legCandidates[0]));
-
-                            auto scoreLegChain = [&](int thigh, int calf, int foot) -> float {
-                                DSPUBGVector t = {}, c = {}, f = {};
-                                if (!getBoneLocal(thigh, t) || !getBoneLocal(calf, c) || !getBoneLocal(foot, f)) return -999.0f;
-                                float dtc = dist3D(t, c);
-                                float dcf = dist3D(c, f);
-                                if (dtc < 15.0f || dtc > 80.0f) return -999.0f;
-                                if (dcf < 15.0f || dcf > 80.0f) return -999.0f;
-
-                                DSPUBGVector pel = {};
-                                if (getBoneLocal(bPelvis, pel)) {
-                                    float dPelThigh = dist3D(pel, t);
-                                    if (dPelThigh > 70.0f) return -999.0f;
-                                    if (c.Z > pel.Z + 35.0f || f.Z > pel.Z + 35.0f) return -999.0f;
+                            if (needReadCount < 35) {
+                                bHead = 6; bNeck = 5; bPelvis = 1;
+                                DSPUBGVector armA = {}, armB = {};
+                                bool hasArms = getBoneLocal(12, armA) && getBoneLocal(8, armB);
+                                if (armA.Y >= armB.Y) {
+                                    bUprR = 12; bLwrR = 13; bHandR = 14;
+                                    bUprL = 8;  bLwrL = 9;  bHandL = 10;
+                                } else {
+                                    bUprR = 8;  bLwrR = 9;  bHandR = 10;
+                                    bUprL = 12; bLwrL = 13; bHandL = 14;
                                 }
 
-                                return 100.0f - fabsf(dtc - 45.0f) - fabsf(dcf - 42.0f);
-                            };
+                                DSPUBGVector legA = {}, legB = {};
+                                bool hasLegs = getBoneLocal(19, legA) && getBoneLocal(15, legB);
+                                if (legA.Y >= legB.Y) {
+                                    bThighR = 19; bCalfR = 20; bFootR = 21;
+                                    bThighL = 15; bCalfL = 16; bFootL = 17;
+                                } else {
+                                    bThighR = 15; bCalfR = 16; bFootR = 17;
+                                    bThighL = 19; bCalfL = 20; bFootL = 21;
+                                }
+                                lockJoints = (hasArms && hasLegs);
+                            } else {
+                                bHead = 6; bNeck = 5; bPelvis = 1;
 
-                            float bestScore = -999.0f;
-                            int bestIdx = 0;
-                            for (int ci = 0; ci < numCandidates; ci++) {
-                                float sR = scoreLegChain(legCandidates[ci].r[0], legCandidates[ci].r[1], legCandidates[ci].r[2]);
-                                float sL = scoreLegChain(legCandidates[ci].l[0], legCandidates[ci].l[1], legCandidates[ci].l[2]);
-                                if (sR > 0.0f && sL > 0.0f) {
-                                    float total = sR + sL;
-                                    if (total > bestScore) {
-                                        bestScore = total;
-                                        bestIdx = ci;
+                                bUprR = 13; bLwrR = 15; bHandR = 16;
+                                bUprL = 34; bLwrL = 36; bHandL = 37;
+                                DSPUBGVector armA = {}, armB = {};
+                                if (getBoneLocal(13, armA) && getBoneLocal(34, armB)) {
+                                    if (armA.Y < armB.Y) {
+                                        bUprR = 34; bLwrR = 36; bHandR = 37;
+                                        bUprL = 13; bLwrL = 15; bHandL = 16;
                                     }
                                 }
+
+                                struct LegPairCandidate {
+                                    int r[3];
+                                    int l[3];
+                                };
+                                const LegPairCandidate legCandidates[] = {
+                                    { {57, 58, 59}, {53, 54, 55} },
+                                    { {55, 56, 57}, {59, 60, 61} },
+                                    { {58, 59, 60}, {55, 56, 57} },
+                                    { {59, 60, 61}, {55, 56, 57} }
+                                };
+                                const int numCandidates = (int)(sizeof(legCandidates) / sizeof(legCandidates[0]));
+
+                                auto scoreLegChain = [&](int thigh, int calf, int foot) -> float {
+                                    DSPUBGVector t = {}, c = {}, f = {};
+                                    if (!getBoneLocal(thigh, t) || !getBoneLocal(calf, c) || !getBoneLocal(foot, f)) return -999.0f;
+                                    float dtc = dist3D(t, c);
+                                    float dcf = dist3D(c, f);
+                                    if (dtc < 15.0f || dtc > 80.0f) return -999.0f;
+                                    if (dcf < 15.0f || dcf > 80.0f) return -999.0f;
+
+                                    DSPUBGVector pel = {};
+                                    if (getBoneLocal(bPelvis, pel)) {
+                                        float dPelThigh = dist3D(pel, t);
+                                        if (dPelThigh > 70.0f) return -999.0f;
+                                        if (c.Z > pel.Z + 35.0f || f.Z > pel.Z + 35.0f) return -999.0f;
+                                    }
+
+                                    return 100.0f - fabsf(dtc - 45.0f) - fabsf(dcf - 42.0f);
+                                };
+
+                                float bestScore = -999.0f;
+                                int bestIdx = 0;
+                                for (int ci = 0; ci < numCandidates; ci++) {
+                                    float sR = scoreLegChain(legCandidates[ci].r[0], legCandidates[ci].r[1], legCandidates[ci].r[2]);
+                                    float sL = scoreLegChain(legCandidates[ci].l[0], legCandidates[ci].l[1], legCandidates[ci].l[2]);
+                                    if (sR > 0.0f && sL > 0.0f) {
+                                        float total = sR + sL;
+                                        if (total > bestScore) {
+                                            bestScore = total;
+                                            bestIdx = ci;
+                                        }
+                                    }
+                                }
+
+                                bThighR = legCandidates[bestIdx].r[0];
+                                bCalfR  = legCandidates[bestIdx].r[1];
+                                bFootR  = legCandidates[bestIdx].r[2];
+
+                                bThighL = legCandidates[bestIdx].l[0];
+                                bCalfL  = legCandidates[bestIdx].l[1];
+                                bFootL  = legCandidates[bestIdx].l[2];
+
+                                DSPUBGVector rLocal = {}, lLocal = {};
+                                if (getBoneLocal(bThighR, rLocal) && getBoneLocal(bThighL, lLocal)) {
+                                    if (rLocal.Y < lLocal.Y) {
+                                        std::swap(bThighR, bThighL);
+                                        std::swap(bCalfR, bCalfL);
+                                        std::swap(bFootR, bFootL);
+                                    }
+                                }
+                                lockJoints = (bestScore > 80.0f);
                             }
 
-                            bThighR = legCandidates[bestIdx].r[0];
-                            bCalfR  = legCandidates[bestIdx].r[1];
-                            bFootR  = legCandidates[bestIdx].r[2];
-
-                            bThighL = legCandidates[bestIdx].l[0];
-                            bCalfL  = legCandidates[bestIdx].l[1];
-                            bFootL  = legCandidates[bestIdx].l[2];
-
-                            DSPUBGVector rLocal = {}, lLocal = {};
-                            if (getBoneLocal(bThighR, rLocal) && getBoneLocal(bThighL, lLocal)) {
-                                if (rLocal.Y < lLocal.Y) {
-                                    std::swap(bThighR, bThighL);
-                                    std::swap(bCalfR, bCalfL);
-                                    std::swap(bFootR, bFootL);
+                            const int resolved[15] = {
+                                bHead, bNeck, bPelvis,
+                                bUprR, bLwrR, bHandR,
+                                bUprL, bLwrL, bHandL,
+                                bThighR, bCalfR, bFootR,
+                                bThighL, bCalfL, bFootL
+                            };
+                            for (int i = 0; i < 15; i++) {
+                                jointIndices[i] = resolved[i];
+                            }
+                            if (lockJoints) {
+                                for (int i = 0; i < 15; i++) {
+                                    cEntry.cachedJoints[i] = (int8_t)resolved[i];
                                 }
+                                cEntry.cachedBonesResolved = true;
                             }
                         }
-
-                        const int jointIndices[15] = {
-                            bHead, bNeck, bPelvis,
-                            bUprR, bLwrR, bHandR,
-                            bUprL, bLwrL, bHandL,
-                            bThighR, bCalfR, bFootR,
-                            bThighL, bCalfL, bFootL
-                        };
 
                         DSPUBGVector locals[15] = {};
                         bool localsValid[15] = {};
@@ -3704,26 +3738,29 @@ static void ds_pubg_tick_impl(void) {
                             localsValid[i] = getBoneLocal(jointIndices[i], locals[i]);
                         }
 
-                        if (localsValid[1] && localsValid[3] && dist3D(locals[1], locals[3]) > 65.0f) localsValid[3] = false;
-                        if (localsValid[3] && localsValid[4] && dist3D(locals[3], locals[4]) > 65.0f) localsValid[4] = false;
-                        if (localsValid[4] && localsValid[5] && dist3D(locals[4], locals[5]) > 60.0f) localsValid[5] = false;
+                        // Validate spine (Head <-> Neck <-> Pelvis)
+                        if (localsValid[0] && localsValid[1] && dist3D(locals[0], locals[1]) > 45.0f) localsValid[0] = false;
+                        if (localsValid[1] && localsValid[2] && dist3D(locals[1], locals[2]) > 95.0f) localsValid[2] = false;
 
-                        if (localsValid[1] && localsValid[6] && dist3D(locals[1], locals[6]) > 65.0f) localsValid[6] = false;
-                        if (localsValid[6] && localsValid[7] && dist3D(locals[6], locals[7]) > 65.0f) localsValid[7] = false;
-                        if (localsValid[7] && localsValid[8] && dist3D(locals[7], locals[8]) > 60.0f) localsValid[8] = false;
+                        // Validate & propagate limb chains so detached/stretched joints never draw
+                        if (!localsValid[1] || (localsValid[3] && dist3D(locals[1], locals[3]) > 60.0f)) localsValid[3] = false;
+                        if (!localsValid[3] || (localsValid[4] && dist3D(locals[3], locals[4]) > 60.0f)) localsValid[4] = false;
+                        if (!localsValid[4] || (localsValid[5] && dist3D(locals[4], locals[5]) > 55.0f)) localsValid[5] = false;
 
-                        if (localsValid[2] && localsValid[9] && dist3D(locals[2], locals[9]) > 75.0f) localsValid[9] = false;
-                        if (localsValid[9] && localsValid[10] && dist3D(locals[9], locals[10]) > 85.0f) localsValid[10] = false;
-                        if (localsValid[10] && localsValid[11] && dist3D(locals[10], locals[11]) > 85.0f) localsValid[11] = false;
+                        if (!localsValid[1] || (localsValid[6] && dist3D(locals[1], locals[6]) > 60.0f)) localsValid[6] = false;
+                        if (!localsValid[6] || (localsValid[7] && dist3D(locals[6], locals[7]) > 60.0f)) localsValid[7] = false;
+                        if (!localsValid[7] || (localsValid[8] && dist3D(locals[7], locals[8]) > 55.0f)) localsValid[8] = false;
 
-                        if (localsValid[2] && localsValid[12] && dist3D(locals[2], locals[12]) > 75.0f) localsValid[12] = false;
-                        if (localsValid[12] && localsValid[13] && dist3D(locals[12], locals[13]) > 85.0f) localsValid[13] = false;
-                        if (localsValid[13] && localsValid[14] && dist3D(locals[13], locals[14]) > 85.0f) localsValid[14] = false;
+                        if (!localsValid[2] || (localsValid[9] && dist3D(locals[2], locals[9]) > 65.0f)) localsValid[9] = false;
+                        if (!localsValid[9] || (localsValid[10] && dist3D(locals[9], locals[10]) > 75.0f)) localsValid[10] = false;
+                        if (!localsValid[10] || (localsValid[11] && dist3D(locals[10], locals[11]) > 75.0f)) localsValid[11] = false;
 
-                        uint8_t c2w[48] = {0};
-                        ds_pubg_read_c2w(meshComp, rootLoc, halfH, c2w);
+                        if (!localsValid[2] || (localsValid[12] && dist3D(locals[2], locals[12]) > 65.0f)) localsValid[12] = false;
+                        if (!localsValid[12] || (localsValid[13] && dist3D(locals[12], locals[13]) > 75.0f)) localsValid[13] = false;
+                        if (!localsValid[13] || (localsValid[14] && dist3D(locals[13], locals[14]) > 75.0f)) localsValid[14] = false;
+
                         DSPUBGBoneTransform boneXf;
-                        ds_pubg_bone_transform_init(c2w, rootLoc, halfH, actorRot, boneXf);
+                        ds_pubg_bone_transform_init(hasC2W ? c2w : NULL, rootLoc, halfH, actorRot, boneXf);
 
                         int okBones = 0;
                         for (int i = 0; i < 15; i++) {
