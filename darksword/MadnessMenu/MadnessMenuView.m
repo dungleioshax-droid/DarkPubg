@@ -6,10 +6,29 @@
 #import "DSTheme.h"
 
 static const CGFloat kMadnessPanelW = 500.0f;
-static const CGFloat kMadnessPanelH = 325.0f;
+static const CGFloat kMadnessPanelH = 272.0f;
+static const CGFloat kMadnessSidebarExpandedW = 104.0f;
+static const CGFloat kMadnessSidebarCollapsedW = 48.0f;
+static const CGFloat kMadnessHeaderH = 52.0f;
+
+static inline UIColor *DSLiquidAccent(void) {
+    static UIColor *c = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ c = [UIColor colorWithRed:0.36 green:0.88 blue:1.0 alpha:1.0]; });
+    return c;
+}
+static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
+    return [UIColor colorWithRed:0.36 green:0.88 blue:1.0 alpha:a];
+}
 
 @interface MadnessMenuView () <UIGestureRecognizerDelegate>
 @property (nonatomic, strong) UIButton *panel;
+@property (nonatomic, strong) UIVisualEffectView *glassBlurView;
+@property (nonatomic, strong) UIView *glassTintView;
+@property (nonatomic, strong) CAGradientLayer *glassSheenLayer;
+@property (nonatomic, strong) CAGradientLayer *glassAmbientGlow;
+@property (nonatomic, strong) UIView *glassTopSpecular;
+
 @property (nonatomic, strong) UIView *titleBox;
 @property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, strong) UIImageView *mascotView;
@@ -28,10 +47,22 @@ static const CGFloat kMadnessPanelH = 325.0f;
 @property (nonatomic, strong) UILabel *batteryLabel;
 @property (nonatomic, strong) UILabel *sloganLabel;
 
+// Left Sidebar (2 tabs: ESP / LOOT + collapse arrow)
+@property (nonatomic, strong) UIView *sidebarView;
+@property (nonatomic, strong) UIView *sidebarDivider;
+@property (nonatomic, strong) UIView *sidebarIndicator;
+@property (nonatomic, strong) UIButton *sidebarToggleBtn;
+@property (nonatomic, assign) BOOL sidebarExpanded;
+@property (nonatomic, strong) NSArray<UIButton *> *tabButtons;
+@property (nonatomic, strong) NSArray<NSString *> *tabTitles;
+@property (nonatomic, strong) NSArray<UIView *> *tabPages;
+@property (nonatomic, assign) NSUInteger selectedTabIndex;
+
 // Scrolling & toggling
 @property (nonatomic, strong) UIScrollView *scroll;
 @property (nonatomic, strong) UIButton *handle;
-@property (nonatomic, strong) UILabel *handleGlyph;
+@property (nonatomic, strong) UIVisualEffectView *handleBlurView;
+@property (nonatomic, strong) UIImageView *handleIcon;
 @property (nonatomic, strong) UILongPressGestureRecognizer *handleLong;
 @property (nonatomic, strong) NSDateFormatter *ttime;
 @property (nonatomic, strong) NSTimer *clockTimer;
@@ -50,7 +81,8 @@ static const CGFloat kMadnessPanelH = 325.0f;
 @property (nonatomic) BOOL asize;
 @property (nonatomic, strong) UIImpactFeedbackGenerator *haptic;
 
-// Live widgets for DarkPubg ESP state
+// Tab 0: ESP widgets
+@property (nonatomic, strong) UILabel *headerEsp;
 @property (nonatomic, strong) MenuToggleButton *btnEspEnable;
 @property (nonatomic, strong) MenuToggleButton *btnLine;
 @property (nonatomic, strong) MenuToggleButton *btnEnemyNum;
@@ -64,8 +96,11 @@ static const CGFloat kMadnessPanelH = 325.0f;
 @property (nonatomic, strong) MenuToggleButton *btnTeam;
 @property (nonatomic, strong) MenuToggleButton *btnFlag;
 @property (nonatomic, strong) MenuSliderRow *sliderEspDist;
+@property (nonatomic, strong) MenuToggleButton *btnResetAll;
 
-// Material widgets
+// Tab 1: Material / Loot widgets
+@property (nonatomic, strong) UILabel *headerMaterial;
+@property (nonatomic, strong) UILabel *headerWeapons;
 @property (nonatomic, strong) MenuToggleButton *btnMatEnable;
 @property (nonatomic, strong) MenuToggleButton *btnVeh;
 @property (nonatomic, strong) MenuToggleButton *btnGrenade;
@@ -83,8 +118,6 @@ static const CGFloat kMadnessPanelH = 325.0f;
 @property (nonatomic, strong) MenuToggleButton *btnArmorLv3;
 @property (nonatomic, strong) MenuToggleButton *btnAmmo;
 @property (nonatomic, strong) MenuSliderRow *sliderItemDist;
-@property (nonatomic, strong) UILabel *headerEsp;
-@property (nonatomic, strong) UILabel *headerMaterial;
 
 @end
 
@@ -138,9 +171,16 @@ static const CGFloat kMadnessPanelH = 325.0f;
         if (g_pubgEspThickness > 3.5f) g_pubgEspThickness = 3.5f;
     }
 
+    id savedSidebar = [defaults objectForKey:@"madness_sidebar_expanded"];
+    self.sidebarExpanded = savedSidebar ? [savedSidebar boolValue] : YES;
+
     [self buildChrome];
     [self buildRadarHUD];
-    [self buildHorizontalContent];
+    [self buildSidebar];
+    [self buildTabPages];
+    [self applySidebarStateAnimated:NO];
+    [self selectTabIndex:0 animated:NO];
+    [self updateLanguage:self.currentLang];
     [self startClock];
     return self;
 }
@@ -153,24 +193,51 @@ static const CGFloat kMadnessPanelH = 325.0f;
     return b;
 }
 
-- (UILabel *)addSectionHeader:(NSString *)title atY:(CGFloat)y {
-    UILabel *chev = [[UILabel alloc] initWithFrame:CGRectMake(12, y - 1, 15, 18)];
-    chev.text = @"⋗";
-    chev.textColor = UIColor.yellowColor;
-    chev.font = [UIFont boldSystemFontOfSize:25.0];
-    chev.textAlignment = NSTextAlignmentCenter;
-    [self.scroll addSubview:chev];
+- (UILabel *)addSectionHeader:(NSString *)title atY:(CGFloat)y inView:(UIView *)parent {
+    UIView *pill = [[UIView alloc] initWithFrame:CGRectMake(6, y + 3, 3, 12)];
+    pill.backgroundColor = DSLiquidAccent();
+    pill.layer.cornerRadius = 1.5;
+    pill.layer.shadowColor = DSLiquidAccent().CGColor;
+    pill.layer.shadowOpacity = 0.7;
+    pill.layer.shadowRadius = 3.0;
+    pill.layer.shadowOffset = CGSizeZero;
+    [parent addSubview:pill];
 
-    UILabel *tit = [[UILabel alloc] initWithFrame:CGRectMake(30, y, 240, 18)];
+    UILabel *tit = [[UILabel alloc] initWithFrame:CGRectMake(15, y, 280, 18)];
     tit.text = title;
-    tit.textColor = UIColor.whiteColor;
-    tit.font = [UIFont boldSystemFontOfSize:12.0];
+    tit.textColor = [UIColor colorWithWhite:0.96 alpha:0.95];
+    tit.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightBold];
     tit.textAlignment = NSTextAlignmentLeft;
-    [self.scroll addSubview:tit];
+    [parent addSubview:tit];
     return tit;
 }
 
-#pragma mark - Chrome (Header & Panels)
+- (UIButton *)makeSidebarTabButtonWithTitle:(NSString *)title
+                                 symbolName:(NSString *)symbolName
+                                        tag:(NSInteger)tag
+                                      frame:(CGRect)frame {
+    UIButton *btn = [UIButton buttonWithType:UIButtonTypeCustom];
+    btn.frame = frame;
+    btn.tag = tag;
+    btn.backgroundColor = UIColor.clearColor;
+    btn.layer.cornerRadius = 11.0;
+    btn.layer.cornerCurve = kCACornerCurveContinuous;
+
+    UIImageSymbolConfiguration *cfg =
+        [UIImageSymbolConfiguration configurationWithPointSize:13.0 weight:UIImageSymbolWeightSemibold];
+    UIImage *icon = [UIImage systemImageNamed:symbolName withConfiguration:cfg];
+    [btn setImage:icon forState:UIControlStateNormal];
+    [btn setTitle:[NSString stringWithFormat:@"  %@", title] forState:UIControlStateNormal];
+    btn.titleLabel.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightBold];
+    btn.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+    btn.contentEdgeInsets = UIEdgeInsetsMake(0, 12, 0, 8);
+    btn.tintColor = [UIColor colorWithWhite:0.86 alpha:0.78];
+    [btn setTitleColor:[UIColor colorWithWhite:0.86 alpha:0.78] forState:UIControlStateNormal];
+    [btn addTarget:self action:@selector(sidebarTabTapped:) forControlEvents:UIControlEventTouchUpInside];
+    return btn;
+}
+
+#pragma mark - Chrome (Liquid Glass Header & Panel)
 
 - (void)buildChrome {
     CGFloat startX = 60.0;
@@ -181,70 +248,124 @@ static const CGFloat kMadnessPanelH = 325.0f;
         CGFloat x = [sx floatValue];
         CGFloat y = [sy floatValue];
         if (x > 20 && x < 1500 && y > 10 && y < 1000) {
-            startX = x - 102.0;
-            startY = y - 15.0;
+            startX = x - 16.0;
+            startY = y - 16.0;
         }
     }
 
-    // Panel container: start collapsed (158 x 30)
+    // Panel container: start collapsed as compact Liquid Glass orb (32 x 32)
     self.panel = [UIButton buttonWithType:UIButtonTypeCustom];
-    self.panel.frame = CGRectMake(startX, startY, 158, 30);
+    self.panel.frame = CGRectMake(startX, startY, 32, 32);
     self.panel.backgroundColor = UIColor.clearColor;
-    self.panel.layer.cornerRadius = 14.0;
+    self.panel.layer.cornerRadius = 16.0;
     self.panel.layer.cornerCurve = kCACornerCurveContinuous;
     self.panel.clipsToBounds = YES;
     [self addSubview:self.panel];
 
-    // Pan Gesture Recognizer on panel for smooth header dragging
+    // Liquid Glass backdrop layers (shown when expanded)
+    UIBlurEffect *blur = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
+    self.glassBlurView = [[UIVisualEffectView alloc] initWithEffect:blur];
+    self.glassBlurView.frame = self.panel.bounds;
+    self.glassBlurView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.glassBlurView.userInteractionEnabled = NO;
+    self.glassBlurView.hidden = YES;
+    [self.panel addSubview:self.glassBlurView];
+
+    self.glassTintView = [[UIView alloc] initWithFrame:self.panel.bounds];
+    self.glassTintView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.glassTintView.backgroundColor = [UIColor colorWithRed:0.05 green:0.09 blue:0.16 alpha:0.38];
+    self.glassTintView.userInteractionEnabled = NO;
+    self.glassTintView.hidden = YES;
+    [self.panel addSubview:self.glassTintView];
+
+    // Subtle iridescent ambient glow inside the glass
+    self.glassAmbientGlow = [CAGradientLayer layer];
+    self.glassAmbientGlow.colors = @[
+        (id)[UIColor colorWithRed:0.25 green:0.80 blue:1.0 alpha:0.16].CGColor,
+        (id)[UIColor colorWithRed:0.45 green:0.40 blue:1.0 alpha:0.08].CGColor,
+        (id)[UIColor colorWithRed:0.10 green:0.65 blue:0.95 alpha:0.05].CGColor,
+    ];
+    self.glassAmbientGlow.startPoint = CGPointMake(0.0, 0.0);
+    self.glassAmbientGlow.endPoint = CGPointMake(1.0, 1.0);
+    [self.glassTintView.layer addSublayer:self.glassAmbientGlow];
+
+    // Specular glass sheen
+    self.glassSheenLayer = [CAGradientLayer layer];
+    self.glassSheenLayer.colors = @[
+        (id)[UIColor colorWithWhite:1.0 alpha:0.20].CGColor,
+        (id)[UIColor colorWithWhite:1.0 alpha:0.03].CGColor,
+        (id)[UIColor colorWithWhite:1.0 alpha:0.00].CGColor,
+        (id)[UIColor colorWithWhite:1.0 alpha:0.08].CGColor,
+    ];
+    self.glassSheenLayer.locations = @[@0.0, @0.28, @0.72, @1.0];
+    self.glassSheenLayer.startPoint = CGPointMake(0.1, 0.0);
+    self.glassSheenLayer.endPoint = CGPointMake(0.9, 1.0);
+    [self.glassTintView.layer addSublayer:self.glassSheenLayer];
+
+    // Top specular glass highlight edge
+    self.glassTopSpecular = [[UIView alloc] initWithFrame:CGRectZero];
+    self.glassTopSpecular.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.38];
+    self.glassTopSpecular.userInteractionEnabled = NO;
+    self.glassTopSpecular.hidden = YES;
+    [self.panel addSubview:self.glassTopSpecular];
+
     self.panGesture = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePanelPan:)];
     self.panGesture.delegate = self;
     self.panGesture.cancelsTouchesInView = NO;
     [self.panel addGestureRecognizer:self.panGesture];
 
-    // Collapse / Expand handle button (Round circle [ V ])
+    // Collapse / Expand handle button (Liquid Glass orb)
     self.handle = [UIButton buttonWithType:UIButtonTypeCustom];
-    self.handle.frame = CGRectMake(5, 3, 24, 24);
-    self.handle.backgroundColor = MADBlack50();
-    self.handle.layer.cornerRadius = 12.0;
+    self.handle.frame = CGRectMake(2, 2, 28, 28);
+    self.handle.backgroundColor = [UIColor colorWithRed:0.08 green:0.14 blue:0.22 alpha:0.55];
+    self.handle.layer.cornerRadius = 14.0;
+    self.handle.layer.cornerCurve = kCACornerCurveContinuous;
     self.handle.layer.masksToBounds = YES;
-    self.handle.layer.borderWidth = 1.0;
-    self.handle.layer.borderColor = UIColor.darkGrayColor.CGColor;
+    self.handle.layer.borderWidth = 1.1;
+    self.handle.layer.borderColor = [UIColor colorWithRed:0.60 green:0.93 blue:1.0 alpha:0.70].CGColor;
     [self.panel addSubview:self.handle];
 
+    self.handleBlurView = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
+    self.handleBlurView.frame = self.handle.bounds;
+    self.handleBlurView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.handleBlurView.userInteractionEnabled = NO;
+    [self.handle insertSubview:self.handleBlurView atIndex:0];
+
+    [self.handle addTarget:self action:@selector(handleTapped:) forControlEvents:UIControlEventTouchUpInside];
     self.handleLong = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleLongPress:)];
     self.handleLong.minimumPressDuration = 0.5;
     [self.handle addGestureRecognizer:self.handleLong];
-    [self.handle addTarget:self action:@selector(handleTapped:) forControlEvents:UIControlEventTouchUpInside];
 
-    self.handleGlyph = [[UILabel alloc] initWithFrame:CGRectMake(5, 2, 15, 18)];
-    self.handleGlyph.text = @"⋗";
-    self.handleGlyph.font = [UIFont boldSystemFontOfSize:25.0];
-    self.handleGlyph.textColor = UIColor.yellowColor;
-    self.handleGlyph.textAlignment = NSTextAlignmentCenter;
-    self.handleGlyph.userInteractionEnabled = NO;
-    self.handleGlyph.backgroundColor = UIColor.clearColor;
-    [self.handle addSubview:self.handleGlyph];
+    self.handleIcon = [[UIImageView alloc] initWithFrame:self.handle.bounds];
+    self.handleIcon.contentMode = UIViewContentModeCenter;
+    self.handleIcon.tintColor = DSLiquidAccent();
+    self.handleIcon.userInteractionEnabled = NO;
+    self.handleIcon.image = [UIImage systemImageNamed:@"chevron.right"
+                                    withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:12.0
+                                                                                                      weight:UIImageSymbolWeightBold]];
+    [self.handle addSubview:self.handleIcon];
 
-    // Top Dark Header Capsule Bar: collapsed (32, 3, 118, 24)
-    self.titleBox = [[UIView alloc] initWithFrame:CGRectMake(32, 3, 118, 24)];
-    self.titleBox.backgroundColor = MADBlack50();
-    self.titleBox.layer.cornerRadius = 12.0;
+    // Top Liquid Glass Header Capsule Bar (hidden when collapsed)
+    self.titleBox = [[UIView alloc] initWithFrame:CGRectMake(40, 6, 120, 26)];
+    self.titleBox.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.09];
+    self.titleBox.layer.cornerRadius = 13.0;
     self.titleBox.layer.cornerCurve = kCACornerCurveContinuous;
-    self.titleBox.layer.borderColor = UIColor.darkGrayColor.CGColor;
-    self.titleBox.layer.borderWidth = 1.0;
+    self.titleBox.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.22].CGColor;
+    self.titleBox.layer.borderWidth = 0.9;
     self.titleBox.clipsToBounds = YES;
     self.titleBox.userInteractionEnabled = YES;
+    self.titleBox.hidden = YES;
     [self.panel addSubview:self.titleBox];
 
     UITapGestureRecognizer *titleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(titleBoxTapped:)];
     [self.titleBox addGestureRecognizer:titleTap];
 
-    // 1. Title: DARKSWORD (exact MadnessMenu font: AvenirNextCondensed-HeavyItalic 12.0)
-    self.titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(8, 3, 82, 18)];
+    // 1. Title: DARKSWORD
+    self.titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(10, 4, 82, 18)];
     self.titleLabel.text = @"DARKSWORD";
-    self.titleLabel.textColor = UIColor.yellowColor;
-    self.titleLabel.font = [UIFont fontWithName:@"AvenirNextCondensed-HeavyItalic" size:12.0]
-                           ?: [UIFont boldSystemFontOfSize:12.0];
+    self.titleLabel.textColor = DSLiquidAccent();
+    self.titleLabel.font = [UIFont fontWithName:@"AvenirNextCondensed-HeavyItalic" size:12.5]
+                           ?: [UIFont boldSystemFontOfSize:12.5];
     self.titleLabel.textAlignment = NSTextAlignmentLeft;
     self.titleLabel.lineBreakMode = NSLineBreakByClipping;
     self.titleLabel.numberOfLines = 1;
@@ -252,64 +373,64 @@ static const CGFloat kMadnessPanelH = 325.0f;
     [self.titleBox addSubview:self.titleLabel];
 
     // 2. Mascot icon
-    self.mascotView = [[UIImageView alloc] initWithFrame:CGRectMake(92, 1, 22, 22)];
+    self.mascotView = [[UIImageView alloc] initWithFrame:CGRectMake(92, 2, 22, 22)];
     self.mascotView.image = MadnessMascotImage();
     self.mascotView.contentMode = UIViewContentModeScaleAspectFit;
     self.mascotView.userInteractionEnabled = NO;
     [self.titleBox addSubview:self.mascotView];
 
-    // 3. Language Selector: [ ENG ]  [ VIE ]
+    // 3. Language Selector: [ ENG ] [ VIE ]
     self.btnEng = [UIButton buttonWithType:UIButtonTypeCustom];
-    self.btnEng.frame = CGRectMake(120, 3, 30, 18);
-    self.btnEng.layer.cornerRadius = 4.5;
+    self.btnEng.frame = CGRectMake(120, 4, 30, 18);
+    self.btnEng.layer.cornerRadius = 6.0;
     self.btnEng.clipsToBounds = YES;
     [self.btnEng setTitle:@"ENG" forState:UIControlStateNormal];
-    self.btnEng.titleLabel.font = [UIFont systemFontOfSize:9.5 weight:UIFontWeightMedium];
+    self.btnEng.titleLabel.font = [UIFont systemFontOfSize:9.5 weight:UIFontWeightSemibold];
     [self.btnEng addTarget:self action:@selector(selectEng) forControlEvents:UIControlEventTouchUpInside];
     self.btnEng.hidden = YES;
     [self.titleBox addSubview:self.btnEng];
 
     self.btnVie = [UIButton buttonWithType:UIButtonTypeCustom];
-    self.btnVie.frame = CGRectMake(154, 3, 28, 18);
-    self.btnVie.layer.cornerRadius = 4.5;
+    self.btnVie.frame = CGRectMake(154, 4, 28, 18);
+    self.btnVie.layer.cornerRadius = 6.0;
     self.btnVie.clipsToBounds = YES;
     [self.btnVie setTitle:@"VIE" forState:UIControlStateNormal];
-    self.btnVie.titleLabel.font = [UIFont systemFontOfSize:9.5 weight:UIFontWeightMedium];
+    self.btnVie.titleLabel.font = [UIFont systemFontOfSize:9.5 weight:UIFontWeightSemibold];
     [self.btnVie addTarget:self action:@selector(selectVie) forControlEvents:UIControlEventTouchUpInside];
     self.btnVie.hidden = YES;
     [self.titleBox addSubview:self.btnVie];
 
     // 4. Contact button: [ Dũng Lê ]
     self.contactBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-    self.contactBtn.frame = CGRectMake(188, 3, 56, 18);
-    self.contactBtn.backgroundColor = UIColor.yellowColor;
+    self.contactBtn.frame = CGRectMake(188, 4, 56, 18);
+    self.contactBtn.backgroundColor = DSLiquidAccentAlpha(0.88);
     self.contactBtn.layer.cornerRadius = 9.0;
     self.contactBtn.clipsToBounds = YES;
     [self.contactBtn setTitle:@"Dũng Lê" forState:UIControlStateNormal];
-    [self.contactBtn setTitleColor:UIColor.blackColor forState:UIControlStateNormal];
-    self.contactBtn.titleLabel.font = [UIFont systemFontOfSize:9.5 weight:UIFontWeightMedium];
+    [self.contactBtn setTitleColor:[UIColor colorWithRed:0.04 green:0.10 blue:0.16 alpha:1.0] forState:UIControlStateNormal];
+    self.contactBtn.titleLabel.font = [UIFont systemFontOfSize:9.5 weight:UIFontWeightBold];
     [self.contactBtn addTarget:self action:@selector(contactTapped) forControlEvents:UIControlEventTouchUpInside];
     self.contactBtn.hidden = YES;
     [self.titleBox addSubview:self.contactBtn];
 
-    // 5. Handles: Dũng Lê  DARKSWORD~KERNEL
-    self.handleMajed = [[UILabel alloc] initWithFrame:CGRectMake(250, 3, 72, 18)];
+    // 5. Handles
+    self.handleMajed = [[UILabel alloc] initWithFrame:CGRectMake(250, 4, 72, 18)];
     self.handleMajed.text = @"Dũng Lê";
-    self.handleMajed.textColor = UIColor.whiteColor;
-    self.handleMajed.font = [UIFont systemFontOfSize:9.5 weight:UIFontWeightRegular];
+    self.handleMajed.textColor = [UIColor colorWithWhite:0.95 alpha:0.92];
+    self.handleMajed.font = [UIFont systemFontOfSize:9.5 weight:UIFontWeightMedium];
     self.handleMajed.textAlignment = NSTextAlignmentLeft;
     self.handleMajed.hidden = YES;
     [self.titleBox addSubview:self.handleMajed];
 
-    self.handleChan = [[UILabel alloc] initWithFrame:CGRectMake(328, 3, 130, 18)];
+    self.handleChan = [[UILabel alloc] initWithFrame:CGRectMake(328, 4, 130, 18)];
     self.handleChan.text = @"DARKSWORD~KERNEL";
-    self.handleChan.textColor = [UIColor colorWithWhite:0.85 alpha:1.0];
-    self.handleChan.font = [UIFont systemFontOfSize:8.5 weight:UIFontWeightRegular];
+    self.handleChan.textColor = [UIColor colorWithRed:0.75 green:0.94 blue:1.0 alpha:0.85];
+    self.handleChan.font = [UIFont systemFontOfSize:8.5 weight:UIFontWeightSemibold];
     self.handleChan.textAlignment = NSTextAlignmentLeft;
     self.handleChan.hidden = YES;
     [self.titleBox addSubview:self.handleChan];
 
-    // Load persisted language (default to VIE)
+    // Load persisted language (default VIE)
     NSString *savedLang = [NSUserDefaults.standardUserDefaults stringForKey:@"madness_lang"];
     if (!savedLang || (![savedLang isEqualToString:@"ENG"] && ![savedLang isEqualToString:@"VIE"])) {
         savedLang = @"VIE";
@@ -317,42 +438,43 @@ static const CGFloat kMadnessPanelH = 325.0f;
     self.currentLang = savedLang;
     [self updateLanguageDisplayOnly];
 
-    // Subheader Line (Below top capsule bar, y = 31):
-    // Left: Date & Time + Battery Level
-    self.clockLabel = [[UILabel alloc] initWithFrame:CGRectMake(36, 31, 140, 16)];
+    // Subheader Line
+    self.clockLabel = [[UILabel alloc] initWithFrame:CGRectMake(12, 35, 145, 14)];
     self.clockLabel.backgroundColor = UIColor.clearColor;
-    self.clockLabel.textColor = UIColor.whiteColor;
-    self.clockLabel.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightRegular];
+    self.clockLabel.textColor = [UIColor colorWithWhite:0.90 alpha:0.85];
+    self.clockLabel.font = [UIFont systemFontOfSize:10.0 weight:UIFontWeightMedium];
     self.clockLabel.textAlignment = NSTextAlignmentLeft;
     self.clockLabel.userInteractionEnabled = NO;
     self.clockLabel.hidden = YES;
     [self.panel addSubview:self.clockLabel];
 
-    self.batteryLabel = [[UILabel alloc] initWithFrame:CGRectMake(180, 31, 26, 16)];
+    self.batteryLabel = [[UILabel alloc] initWithFrame:CGRectMake(160, 35, 36, 14)];
     self.batteryLabel.backgroundColor = UIColor.clearColor;
-    self.batteryLabel.textColor = UIColor.yellowColor;
-    self.batteryLabel.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightMedium];
+    self.batteryLabel.textColor = DSLiquidAccent();
+    self.batteryLabel.font = [UIFont systemFontOfSize:10.0 weight:UIFontWeightBold];
     self.batteryLabel.textAlignment = NSTextAlignmentLeft;
     self.batteryLabel.userInteractionEnabled = NO;
     self.batteryLabel.hidden = YES;
     [self.panel addSubview:self.batteryLabel];
 
-    // Right: MORE FUTURE SOON INJOY ;)
-    self.sloganLabel = [[UILabel alloc] initWithFrame:CGRectMake(210, 31, 280, 16)];
+    self.sloganLabel = [[UILabel alloc] initWithFrame:CGRectMake(200, 35, 288, 14)];
     self.sloganLabel.backgroundColor = UIColor.clearColor;
-    self.sloganLabel.text = @"MORE FUTURE SOON INJOY ;)";
-    self.sloganLabel.textColor = UIColor.yellowColor;
-    self.sloganLabel.font = [UIFont systemFontOfSize:10.0 weight:UIFontWeightMedium];
+    self.sloganLabel.text = @"DARKSWORD KERNEL • CHÚC BẠN CHƠI VUI VẺ ;)";
+    self.sloganLabel.textColor = [UIColor colorWithRed:0.78 green:0.94 blue:1.0 alpha:0.85];
+    self.sloganLabel.font = [UIFont systemFontOfSize:9.5 weight:UIFontWeightMedium];
     self.sloganLabel.textAlignment = NSTextAlignmentRight;
     self.sloganLabel.userInteractionEnabled = NO;
     self.sloganLabel.hidden = YES;
     [self.panel addSubview:self.sloganLabel];
 
-    // Content Scroll View (Horizontal menu grid): 0, 50, 500, 275
-    self.scroll = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 50, kMadnessPanelW, kMadnessPanelH - 50)];
-    self.scroll.contentSize = CGSizeMake(kMadnessPanelW, 250);
-    self.scroll.alwaysBounceHorizontal = NO;
-    self.scroll.showsHorizontalScrollIndicator = YES;
+    // Right Content Scroll View
+    CGFloat sidebarW = self.sidebarExpanded ? kMadnessSidebarExpandedW : kMadnessSidebarCollapsedW;
+    CGFloat contentX = sidebarW + 14.0f;
+    CGFloat contentW = kMadnessPanelW - contentX - 8.0f;
+    self.scroll = [[UIScrollView alloc] initWithFrame:CGRectMake(contentX, kMadnessHeaderH, contentW, kMadnessPanelH - kMadnessHeaderH - 8.0f)];
+    self.scroll.contentSize = CGSizeMake(contentW, 300.0f);
+    self.scroll.alwaysBounceVertical = YES;
+    self.scroll.showsHorizontalScrollIndicator = NO;
     self.scroll.showsVerticalScrollIndicator = YES;
     self.scroll.indicatorStyle = UIScrollViewIndicatorStyleWhite;
     self.scroll.directionalLockEnabled = YES;
@@ -365,13 +487,276 @@ static const CGFloat kMadnessPanelH = 325.0f;
     self.ttime.dateFormat = @"yyyy/MM/dd • HH:mm:ss";
 }
 
+#pragma mark - Left Sidebar (ESP / LOOT + Collapsible Arrow)
+
+- (CGFloat)currentSidebarWidth {
+    return self.sidebarExpanded ? kMadnessSidebarExpandedW : kMadnessSidebarCollapsedW;
+}
+
+- (void)buildSidebar {
+    CGFloat sideW = [self currentSidebarWidth];
+    CGFloat bodyH = kMadnessPanelH - kMadnessHeaderH - 8.0f;
+
+    self.sidebarView = [[UIView alloc] initWithFrame:CGRectMake(8, kMadnessHeaderH, sideW, bodyH)];
+    self.sidebarView.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.06];
+    self.sidebarView.layer.cornerRadius = 14.0;
+    self.sidebarView.layer.cornerCurve = kCACornerCurveContinuous;
+    self.sidebarView.layer.borderWidth = 0.9;
+    self.sidebarView.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.16].CGColor;
+    self.sidebarView.clipsToBounds = YES;
+    self.sidebarView.hidden = YES;
+    [self.panel addSubview:self.sidebarView];
+
+    self.sidebarDivider = [[UIView alloc] initWithFrame:CGRectMake(sideW + 11.0f, kMadnessHeaderH + 6.0f, 0.8f, bodyH - 12.0f)];
+    self.sidebarDivider.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.14];
+    self.sidebarDivider.hidden = YES;
+    [self.panel addSubview:self.sidebarDivider];
+
+    // Animated sliding glass indicator behind active tab
+    self.sidebarIndicator = [[UIView alloc] initWithFrame:CGRectMake(6, 8, sideW - 12, 42)];
+    self.sidebarIndicator.backgroundColor = DSLiquidAccentAlpha(0.24);
+    self.sidebarIndicator.layer.cornerRadius = 11.0;
+    self.sidebarIndicator.layer.cornerCurve = kCACornerCurveContinuous;
+    self.sidebarIndicator.layer.borderWidth = 1.0;
+    self.sidebarIndicator.layer.borderColor = [UIColor colorWithRed:0.55 green:0.93 blue:1.0 alpha:0.85].CGColor;
+    self.sidebarIndicator.layer.shadowColor = DSLiquidAccent().CGColor;
+    self.sidebarIndicator.layer.shadowOpacity = 0.40;
+    self.sidebarIndicator.layer.shadowRadius = 7.0;
+    self.sidebarIndicator.layer.shadowOffset = CGSizeZero;
+    self.sidebarIndicator.userInteractionEnabled = NO;
+    [self.sidebarView addSubview:self.sidebarIndicator];
+
+    const CGFloat btnW = sideW - 12.0f;
+    const CGFloat btnH = 42.0f;
+    const CGFloat gap = 6.0f;
+    const CGFloat topY = 8.0f;
+
+    self.tabTitles = @[@"ESP", @"LOOT"];
+
+    UIButton *tabEsp = [self makeSidebarTabButtonWithTitle:@"ESP"
+                                                symbolName:@"eye.fill"
+                                                       tag:0
+                                                     frame:CGRectMake(6, topY + 0 * (btnH + gap), btnW, btnH)];
+    UIButton *tabLoot = [self makeSidebarTabButtonWithTitle:@"LOOT"
+                                                 symbolName:@"shippingbox.fill"
+                                                        tag:1
+                                                      frame:CGRectMake(6, topY + 1 * (btnH + gap), btnW, btnH)];
+
+    [self.sidebarView addSubview:tabEsp];
+    [self.sidebarView addSubview:tabLoot];
+    self.tabButtons = @[tabEsp, tabLoot];
+
+    // Bottom arrow button to expand / collapse sidebar labels
+    self.sidebarToggleBtn = [UIButton buttonWithType:UIButtonTypeCustom];
+    self.sidebarToggleBtn.frame = CGRectMake(6, bodyH - 34.0f, btnW, 28.0f);
+    self.sidebarToggleBtn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.08];
+    self.sidebarToggleBtn.layer.cornerRadius = 9.0;
+    self.sidebarToggleBtn.layer.cornerCurve = kCACornerCurveContinuous;
+    self.sidebarToggleBtn.layer.borderWidth = 0.8;
+    self.sidebarToggleBtn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.18].CGColor;
+    self.sidebarToggleBtn.tintColor = DSLiquidAccent();
+    [self.sidebarToggleBtn addTarget:self action:@selector(sidebarToggleTapped:) forControlEvents:UIControlEventTouchUpInside];
+    [self.sidebarView addSubview:self.sidebarToggleBtn];
+}
+
+- (void)sidebarToggleTapped:(UIButton *)sender {
+    (void)sender;
+    [self.haptic impactOccurred];
+    self.sidebarExpanded = !self.sidebarExpanded;
+    [NSUserDefaults.standardUserDefaults setBool:self.sidebarExpanded forKey:@"madness_sidebar_expanded"];
+    [self applySidebarStateAnimated:YES];
+}
+
+- (void)layoutTabPagesForWidth:(CGFloat)pageW {
+    const CGFloat pad = 6.0f;
+    const CGFloat gap = 10.0f;
+    const CGFloat colW = MAX(60.0f, (pageW - pad * 2.0f - gap) * 0.5f);
+    const CGFloat x0 = pad;
+    const CGFloat x1 = pad + colW + gap;
+    const CGFloat btnH = 30.0f;
+    const CGFloat fullW = MAX(120.0f, pageW - pad * 2.0f);
+
+    if (self.tabPages.count >= 2) {
+        self.tabPages[0].frame = CGRectMake(0, 0, pageW, 324.0f);
+        self.tabPages[1].frame = CGRectMake(0, 0, pageW, 396.0f);
+    }
+
+    // Tab 0: ESP (12 toggles + distance slider + reset button)
+    self.btnEspEnable.frame = CGRectMake(x0, 26, colW, btnH);
+    self.btnLine.frame = CGRectMake(x1, 26, colW, btnH);
+    self.btnEnemyNum.frame = CGRectMake(x0, 62, colW, btnH);
+    self.btnHealth.frame = CGRectMake(x1, 62, colW, btnH);
+    self.btnBone.frame = CGRectMake(x0, 98, colW, btnH);
+    self.btnRadar.frame = CGRectMake(x1, 98, colW, btnH);
+    self.btnName.frame = CGRectMake(x0, 134, colW, btnH);
+    self.btnDist.frame = CGRectMake(x1, 134, colW, btnH);
+    self.btn3D.frame = CGRectMake(x0, 170, colW, btnH);
+    self.btnArrow.frame = CGRectMake(x1, 170, colW, btnH);
+    self.btnTeam.frame = CGRectMake(x0, 206, colW, btnH);
+    self.btnFlag.frame = CGRectMake(x1, 206, colW, btnH);
+    self.sliderEspDist.frame = CGRectMake(x0, 244, fullW, 28);
+    self.btnResetAll.frame = CGRectMake(x0, 280, fullW, btnH);
+
+    // Tab 1: LOOT (8 material toggles + 8 weapon/armor toggles + item distance slider)
+    self.btnMatEnable.frame = CGRectMake(x0, 26, colW, btnH);
+    self.btnVeh.frame = CGRectMake(x1, 26, colW, btnH);
+    self.btnGrenade.frame = CGRectMake(x0, 62, colW, btnH);
+    self.btnLootBox.frame = CGRectMake(x1, 62, colW, btnH);
+    self.btnFlareGun.frame = CGRectMake(x0, 98, colW, btnH);
+    self.btnAirdrop.frame = CGRectMake(x1, 98, colW, btnH);
+    self.btnAccessory.frame = CGRectMake(x0, 134, colW, btnH);
+    self.btnDrug.frame = CGRectMake(x1, 134, colW, btnH);
+
+    self.btnWeaponAR.frame = CGRectMake(x0, 198, colW, btnH);
+    self.btnWeaponSMG.frame = CGRectMake(x1, 198, colW, btnH);
+    self.btnWeaponShotgun.frame = CGRectMake(x0, 234, colW, btnH);
+    self.btnWeaponSniper.frame = CGRectMake(x1, 234, colW, btnH);
+    self.btnArmorLv1.frame = CGRectMake(x0, 270, colW, btnH);
+    self.btnArmorLv2.frame = CGRectMake(x1, 270, colW, btnH);
+    self.btnArmorLv3.frame = CGRectMake(x0, 306, colW, btnH);
+    self.btnAmmo.frame = CGRectMake(x1, 306, colW, btnH);
+    self.sliderItemDist.frame = CGRectMake(x0, 346, fullW, 28);
+}
+
+- (void)applySidebarStateAnimated:(BOOL)animated {
+    CGFloat sideW = [self currentSidebarWidth];
+    CGFloat panelW = self.asize ? self.panel.bounds.size.width : kMadnessPanelW;
+    CGFloat panelH = self.asize ? self.panel.bounds.size.height : kMadnessPanelH;
+    if (panelW < 200.0f) panelW = kMadnessPanelW;
+    if (panelH < 150.0f) panelH = kMadnessPanelH;
+
+    CGFloat bodyH = MAX(140.0f, panelH - kMadnessHeaderH - 8.0f);
+    CGFloat contentX = sideW + 14.0f;
+    CGFloat contentW = MAX(160.0f, panelW - contentX - 8.0f);
+
+    const CGFloat btnW = sideW - 12.0f;
+    const CGFloat btnH = 42.0f;
+    const CGFloat gap = 6.0f;
+    const CGFloat topY = 8.0f;
+
+    NSString *arrowName = self.sidebarExpanded ? @"chevron.left" : @"chevron.right";
+    UIImageSymbolConfiguration *arrowCfg =
+        [UIImageSymbolConfiguration configurationWithPointSize:11.5 weight:UIImageSymbolWeightBold];
+    [self.sidebarToggleBtn setImage:[UIImage systemImageNamed:arrowName withConfiguration:arrowCfg]
+                           forState:UIControlStateNormal];
+
+    for (NSUInteger i = 0; i < self.tabButtons.count; i++) {
+        UIButton *b = self.tabButtons[i];
+        if (self.sidebarExpanded) {
+            NSString *t = (i < self.tabTitles.count) ? self.tabTitles[i] : @"";
+            [b setTitle:[NSString stringWithFormat:@"  %@", t] forState:UIControlStateNormal];
+            b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+            b.contentEdgeInsets = UIEdgeInsetsMake(0, 12, 0, 8);
+        } else {
+            [b setTitle:@"" forState:UIControlStateNormal];
+            b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
+            b.contentEdgeInsets = UIEdgeInsetsZero;
+        }
+    }
+
+    void (^layoutBlock)(void) = ^{
+        self.sidebarView.frame = CGRectMake(8, kMadnessHeaderH, sideW, bodyH);
+        self.sidebarDivider.frame = CGRectMake(sideW + 11.0f, kMadnessHeaderH + 6.0f, 0.8f, MAX(20, bodyH - 12.0f));
+        for (NSUInteger i = 0; i < self.tabButtons.count; i++) {
+            self.tabButtons[i].frame = CGRectMake(6, topY + i * (btnH + gap), btnW, btnH);
+        }
+        if (self.selectedTabIndex < self.tabButtons.count) {
+            self.sidebarIndicator.frame = self.tabButtons[self.selectedTabIndex].frame;
+        }
+        self.sidebarToggleBtn.frame = CGRectMake(6, bodyH - 34.0f, btnW, 28.0f);
+
+        self.scroll.frame = CGRectMake(contentX, kMadnessHeaderH, contentW, bodyH);
+        [self layoutTabPagesForWidth:contentW];
+        if (self.selectedTabIndex < self.tabPages.count) {
+            UIView *activePage = self.tabPages[self.selectedTabIndex];
+            self.scroll.contentSize = CGSizeMake(contentW, MAX(activePage.frame.size.height, bodyH));
+        }
+        [self.scroll layoutIfNeeded];
+    };
+
+    if (animated) {
+        [UIView animateWithDuration:0.28
+                              delay:0
+             usingSpringWithDamping:0.82
+              initialSpringVelocity:0.5
+                            options:UIViewAnimationOptionAllowUserInteraction
+                         animations:layoutBlock
+                         completion:nil];
+    } else {
+        layoutBlock();
+    }
+}
+
+- (void)sidebarTabTapped:(UIButton *)sender {
+    [self.haptic impactOccurred];
+    [self selectTabIndex:(NSUInteger)sender.tag animated:YES];
+}
+
+- (void)selectTabIndex:(NSUInteger)index animated:(BOOL)animated {
+    if (index >= self.tabButtons.count) index = 0;
+    self.selectedTabIndex = index;
+
+    UIButton *activeBtn = self.tabButtons[index];
+    CGRect targetIndicatorFrame = activeBtn.frame;
+
+    void (^updateTabStyles)(void) = ^{
+        self.sidebarIndicator.frame = targetIndicatorFrame;
+        for (NSUInteger i = 0; i < self.tabButtons.count; i++) {
+            UIButton *b = self.tabButtons[i];
+            BOOL selected = (i == index);
+            UIColor *col = selected ? UIColor.whiteColor : [UIColor colorWithWhite:0.84 alpha:0.68];
+            b.tintColor = selected ? DSLiquidAccent() : col;
+            [b setTitleColor:col forState:UIControlStateNormal];
+        }
+    };
+
+    if (animated) {
+        [UIView animateWithDuration:0.32
+                              delay:0
+             usingSpringWithDamping:0.78
+              initialSpringVelocity:0.6
+                            options:UIViewAnimationOptionAllowUserInteraction
+                         animations:updateTabStyles
+                         completion:nil];
+    } else {
+        updateTabStyles();
+    }
+
+    // Show selected page with subtle glass fade + slide animation
+    for (NSUInteger i = 0; i < self.tabPages.count; i++) {
+        UIView *page = self.tabPages[i];
+        BOOL show = (i == index);
+        if (show) {
+            page.hidden = NO;
+            if (animated) {
+                page.alpha = 0.0;
+                page.transform = CGAffineTransformMakeTranslation(0, 8.0);
+                [UIView animateWithDuration:0.22
+                                      delay:0
+                                    options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction
+                                 animations:^{
+                    page.alpha = 1.0;
+                    page.transform = CGAffineTransformIdentity;
+                } completion:nil];
+            } else {
+                page.alpha = 1.0;
+                page.transform = CGAffineTransformIdentity;
+            }
+            self.scroll.contentSize = CGSizeMake(self.scroll.bounds.size.width, MAX(page.frame.size.height, self.scroll.bounds.size.height));
+            [self.scroll setContentOffset:CGPointZero animated:NO];
+        } else {
+            page.hidden = YES;
+            page.alpha = 0.0;
+        }
+    }
+}
+
 #pragma mark - Circular Radar HUD (DRAW SRADAR)
 
 - (void)buildRadarHUD {
     CGFloat rx = 47.0f, ry = 47.0f;
     self.dragMap = [UIButton buttonWithType:UIButtonTypeCustom];
 
-    // Initial position on screen (can be dragged anywhere)
     CGFloat startX = 520.0f;
     CGFloat startY = 220.0f;
     id rxSaved = [NSUserDefaults.standardUserDefaults objectForKey:@"madness_radar_x"];
@@ -390,14 +775,12 @@ static const CGFloat kMadnessPanelH = 325.0f;
     UIPanGestureRecognizer *radarPan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleRadarPan:)];
     [self.dragMap addGestureRecognizer:radarPan];
 
-    // 0. Radar Background Disc (dark semi-transparent disc)
     self.radarBgLayer = [CAShapeLayer layer];
     self.radarBgLayer.path = [UIBezierPath bezierPathWithArcCenter:CGPointMake(rx, ry) radius:47.0f startAngle:0 endAngle:(CGFloat)(2*M_PI) clockwise:YES].CGPath;
     self.radarBgLayer.fillColor = [UIColor colorWithRed:0.04f green:0.06f blue:0.08f alpha:0.55f].CGColor;
     self.radarBgLayer.strokeColor = [UIColor clearColor].CGColor;
     [self.dragMap.layer addSublayer:self.radarBgLayer];
 
-    // 1. FOV lines
     UIBezierPath *line = [UIBezierPath bezierPath];
     [line moveToPoint:CGPointMake(rx, ry)];
     [line addLineToPoint:CGPointMake(rx - 33.0f, ry - 33.0f)];
@@ -409,7 +792,6 @@ static const CGFloat kMadnessPanelH = 325.0f;
     self.ViewLine.lineWidth = 1.0f;
     [self.dragMap.layer addSublayer:self.ViewLine];
 
-    // 2. Inner red circle (radius 17 ~ 50m)
     self.radacircle = [CAShapeLayer layer];
     self.radacircle.path = [UIBezierPath bezierPathWithArcCenter:CGPointMake(rx, ry) radius:17.0f startAngle:0 endAngle:(CGFloat)(2*M_PI) clockwise:YES].CGPath;
     self.radacircle.strokeColor = DSColorDanger().CGColor;
@@ -417,7 +799,6 @@ static const CGFloat kMadnessPanelH = 325.0f;
     self.radacircle.lineWidth = 1.0f;
     [self.dragMap.layer addSublayer:self.radacircle];
 
-    // 3. Middle orange circle (radius 32 ~ 100m)
     self.radacircle2 = [CAShapeLayer layer];
     self.radacircle2.path = [UIBezierPath bezierPathWithArcCenter:CGPointMake(rx, ry) radius:32.0f startAngle:0 endAngle:(CGFloat)(2*M_PI) clockwise:YES].CGPath;
     self.radacircle2.strokeColor = DSColorWarning().CGColor;
@@ -425,7 +806,6 @@ static const CGFloat kMadnessPanelH = 325.0f;
     self.radacircle2.lineWidth = 1.0f;
     [self.dragMap.layer addSublayer:self.radacircle2];
 
-    // 4. Outer green circle (radius 47 ~ 150m)
     self.radacircle3 = [CAShapeLayer layer];
     self.radacircle3.path = [UIBezierPath bezierPathWithArcCenter:CGPointMake(rx, ry) radius:47.0f startAngle:0 endAngle:(CGFloat)(2*M_PI) clockwise:YES].CGPath;
     self.radacircle3.strokeColor = DSColorAccent().CGColor;
@@ -435,7 +815,6 @@ static const CGFloat kMadnessPanelH = 325.0f;
 
     NSDictionary *noAnim = @{@"path": NSNull.null, @"hidden": NSNull.null};
 
-    // 5. Alive enemy / bot red dots layer (crisp red dots with thin white outline)
     self.radarDotsLayer = [CAShapeLayer layer];
     self.radarDotsLayer.actions = noAnim;
     self.radarDotsLayer.fillColor = [UIColor colorWithRed:1.0f green:0.12f blue:0.12f alpha:1.0f].CGColor;
@@ -443,7 +822,6 @@ static const CGFloat kMadnessPanelH = 325.0f;
     self.radarDotsLayer.lineWidth = 0.8f;
     [self.dragMap.layer addSublayer:self.radarDotsLayer];
 
-    // 6. Knocked enemy orange warning dots layer
     self.radarKnockedDotsLayer = [CAShapeLayer layer];
     self.radarKnockedDotsLayer.actions = noAnim;
     self.radarKnockedDotsLayer.fillColor = [UIColor colorWithRed:1.0f green:0.55f blue:0.0f alpha:1.0f].CGColor;
@@ -451,7 +829,6 @@ static const CGFloat kMadnessPanelH = 325.0f;
     self.radarKnockedDotsLayer.lineWidth = 0.8f;
     [self.dragMap.layer addSublayer:self.radarKnockedDotsLayer];
 
-    // 7. Center green triangle (local player position & heading, placed on top)
     UIBezierPath *tri = [UIBezierPath bezierPath];
     [tri moveToPoint:CGPointMake(rx - 5.0f, ry + 5.0f)];
     [tri addLineToPoint:CGPointMake(rx + 5.0f, ry + 5.0f)];
@@ -481,7 +858,7 @@ static const CGFloat kMadnessPanelH = 325.0f;
     const CGFloat rx = 47.0f;
     const CGFloat ry = 47.0f;
     const CGFloat maxRadius = 43.5f;
-    const CGFloat scale = 43.5f / 150.0f; // 150m max visible radius on radar (~0.29 pt/m)
+    const CGFloat scale = 43.5f / 150.0f;
     const CGFloat dotRadius = 2.8f;
     const CGFloat dotDiameter = dotRadius * 2.0f;
 
@@ -494,8 +871,8 @@ static const CGFloat kMadnessPanelH = 325.0f;
         const DSPUBGProjectedPlayer &p = playerList[i];
         if (p.isDead) continue;
 
-        float relX = p.camRelX * 0.01f; // meters right
-        float relZ = p.camRelZ * 0.01f; // meters forward
+        float relX = p.camRelX * 0.01f;
+        float relZ = p.camRelZ * 0.01f;
 
         if (isnan(relX) || isnan(relZ) || isinf(relX) || isinf(relZ)) continue;
 
@@ -512,7 +889,6 @@ static const CGFloat kMadnessPanelH = 325.0f;
             }
         }
 
-        // Quantize to 0.5pt to avoid sub-pixel CoreAnimation re-rasterization churn.
         CGFloat dotX = (CGFloat)(roundf((float)(rx + ox) * 2.0f) * 0.5f);
         CGFloat dotY = (CGFloat)(roundf((float)(ry + oy) * 2.0f) * 0.5f);
         CGRect r = CGRectMake(dotX - dotRadius, dotY - dotRadius, dotDiameter, dotDiameter);
@@ -546,223 +922,66 @@ static const CGFloat kMadnessPanelH = 325.0f;
     CGPathRelease(knockedPath);
 }
 
-#pragma mark - Clock & Contact
+#pragma mark - Tab Pages Content
 
-- (void)startClock {
-    self.lastBatteryPct = -1;
-    [UIDevice currentDevice].batteryMonitoringEnabled = YES;
-    self.clockTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 target:self selector:@selector(tickClock) userInfo:nil repeats:YES];
-    self.clockTimer.tolerance = 0.25;
-}
-
-- (void)willMoveToSuperview:(UIView *)newSuperview {
-    [super willMoveToSuperview:newSuperview];
-    if (!newSuperview) {
-        [self.clockTimer invalidate];
-        self.clockTimer = nil;
-    }
-}
-
-- (void)dealloc {
-    [self.clockTimer invalidate];
-    self.clockTimer = nil;
-}
-
-- (void)tickClock {
-    if (!self.asize) return;
-    NSString *ds = [self.ttime stringFromDate:[NSDate date]];
-    self.clockLabel.text = ds ?: @"";
-    float lvl = [UIDevice currentDevice].batteryLevel;
-    if (lvl < 0) lvl = 1.0f;
-    NSInteger pct = (NSInteger)llroundf(lvl * 100.0f);
-    if (pct != self.lastBatteryPct) {
-        self.lastBatteryPct = pct;
-        self.batteryLabel.text = [NSString stringWithFormat:@"%ld", (long)pct];
-    }
-}
-
-- (void)contactTapped {
-    [self.haptic impactOccurred];
-    NSURL *u = [NSURL URLWithString:@"https://t.me/DLX07"];
-    if ([[UIApplication sharedApplication] canOpenURL:u]) {
-        [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
-    }
-}
-
-- (void)selectEng {
-    if ([self.currentLang isEqualToString:@"ENG"]) return;
-    [self.haptic impactOccurred];
-    [self updateLanguage:@"ENG"];
-}
-
-- (void)selectVie {
-    if ([self.currentLang isEqualToString:@"VIE"]) return;
-    [self.haptic impactOccurred];
-    [self updateLanguage:@"VIE"];
-}
-
-- (void)updateLanguageDisplayOnly {
-    BOOL isVie = [self.currentLang isEqualToString:@"VIE"];
-    if (isVie) {
-        self.btnVie.backgroundColor = UIColor.yellowColor;
-        [self.btnVie setTitleColor:UIColor.blackColor forState:UIControlStateNormal];
-        self.btnEng.backgroundColor = UIColor.clearColor;
-        [self.btnEng setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    } else {
-        self.btnEng.backgroundColor = UIColor.yellowColor;
-        [self.btnEng setTitleColor:UIColor.blackColor forState:UIControlStateNormal];
-        self.btnVie.backgroundColor = UIColor.clearColor;
-        [self.btnVie setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    }
-}
-
-- (void)updateLanguage:(NSString *)lang {
-    self.currentLang = lang;
-    [NSUserDefaults.standardUserDefaults setObject:lang forKey:@"madness_lang"];
-    [self updateLanguageDisplayOnly];
-
-    BOOL isVie = [lang isEqualToString:@"VIE"];
-    if (isVie) {
-        if (self.headerEsp) self.headerEsp.text = @"BẢNG ESP NGƯỜI CHƠI";
-        if (self.headerMaterial) self.headerMaterial.text = @"BẢNG HIỆN VẬT PHẨM";
-        if (self.sloganLabel) self.sloganLabel.text = @"DARKSWORD KERNEL • CHÚC BẠN CHƠI VUI VẺ ;)";
-
-        [self.btnEspEnable setTitle:@"BẬT ESP" forState:UIControlStateNormal];
-        [self.btnLine setTitle:@"ĐƯỜNG KẺ" forState:UIControlStateNormal];
-        [self.btnEnemyNum setTitle:@"SỐ LƯỢNG ĐỊCH" forState:UIControlStateNormal];
-        [self.btnHealth setTitle:@"THANH MÁU" forState:UIControlStateNormal];
-        [self.btnBone setTitle:@"KHUNG XƯƠNG" forState:UIControlStateNormal];
-        [self.btnRadar setTitle:@"RADAR MINI" forState:UIControlStateNormal];
-        [self.btnName setTitle:@"TÊN ĐỊCH" forState:UIControlStateNormal];
-        [self.btnDist setTitle:@"KHOẢNG CÁCH" forState:UIControlStateNormal];
-        [self.btn3D setTitle:@"HỘP 3D" forState:UIControlStateNormal];
-        [self.btnArrow setTitle:@"MŨI TÊN 360" forState:UIControlStateNormal];
-        [self.btnTeam setTitle:@"SỐ ĐỘI" forState:UIControlStateNormal];
-        [self.btnFlag setTitle:@"QUỐC KỲ" forState:UIControlStateNormal];
-
-        if (self.sliderEspDist) self.sliderEspDist.name = @"KHOẢNG CÁCH";
-
-        [self.btnMatEnable setTitle:@"BẬT VẬT PHẨM" forState:UIControlStateNormal];
-        [self.btnVeh setTitle:@"XE CỘ" forState:UIControlStateNormal];
-        [self.btnGrenade setTitle:@"CẢNH BÁO LỰU" forState:UIControlStateNormal];
-        [self.btnLootBox setTitle:@"HÒM XÁC" forState:UIControlStateNormal];
-        [self.btnFlareGun setTitle:@"THÍNH ĐỎ" forState:UIControlStateNormal];
-        [self.btnAirdrop setTitle:@"HÒM THÍNH" forState:UIControlStateNormal];
-        [self.btnAccessory setTitle:@"PHỤ KIỆN" forState:UIControlStateNormal];
-        [self.btnDrug setTitle:@"HỒI MÁU" forState:UIControlStateNormal];
-
-        [self.btnWeaponAR setTitle:@"SÚNG AR" forState:UIControlStateNormal];
-        [self.btnWeaponSMG setTitle:@"SÚNG SMG" forState:UIControlStateNormal];
-        [self.btnWeaponShotgun setTitle:@"SHOTGUN" forState:UIControlStateNormal];
-        [self.btnWeaponSniper setTitle:@"SÚNG NGẮM" forState:UIControlStateNormal];
-
-        [self.btnArmorLv1 setTitle:@"GIÁP 1" forState:UIControlStateNormal];
-        [self.btnArmorLv2 setTitle:@"GIÁP 2" forState:UIControlStateNormal];
-        [self.btnArmorLv3 setTitle:@"GIÁP 3" forState:UIControlStateNormal];
-        [self.btnAmmo setTitle:@"ĐẠN DƯỢC" forState:UIControlStateNormal];
-
-        if (self.sliderItemDist) self.sliderItemDist.name = @"KHOẢNG CÁCH";
-    } else {
-        if (self.headerEsp) self.headerEsp.text = @"ESP PANEL";
-        if (self.headerMaterial) self.headerMaterial.text = @"MATERIAL PANEL";
-        if (self.sloganLabel) self.sloganLabel.text = @"DARKSWORD KERNEL • ENJOY THE GAME ;)";
-
-        [self.btnEspEnable setTitle:@"ENABLE" forState:UIControlStateNormal];
-        [self.btnLine setTitle:@"DRAW LINE" forState:UIControlStateNormal];
-        [self.btnEnemyNum setTitle:@"ENEMY NUMBER" forState:UIControlStateNormal];
-        [self.btnHealth setTitle:@"PLAYER HEALTH" forState:UIControlStateNormal];
-        [self.btnBone setTitle:@"DRAW BONE" forState:UIControlStateNormal];
-        [self.btnRadar setTitle:@"DRAW SRADAR" forState:UIControlStateNormal];
-        [self.btnName setTitle:@"PLAYER NAME" forState:UIControlStateNormal];
-        [self.btnDist setTitle:@"PLAYER DIS" forState:UIControlStateNormal];
-        [self.btn3D setTitle:@"3D BOX" forState:UIControlStateNormal];
-        [self.btnArrow setTitle:@"ARROW 360" forState:UIControlStateNormal];
-        [self.btnTeam setTitle:@"PLAYER TEAM" forState:UIControlStateNormal];
-        [self.btnFlag setTitle:@"PLAYER FLAG" forState:UIControlStateNormal];
-
-        if (self.sliderEspDist) self.sliderEspDist.name = @"DISTANCE";
-
-        [self.btnMatEnable setTitle:@"ENABLE" forState:UIControlStateNormal];
-        [self.btnVeh setTitle:@"VEHICLE" forState:UIControlStateNormal];
-        [self.btnGrenade setTitle:@"GRENADE WARN" forState:UIControlStateNormal];
-        [self.btnLootBox setTitle:@"LOOT BOX" forState:UIControlStateNormal];
-        [self.btnFlareGun setTitle:@"FLARE GUN" forState:UIControlStateNormal];
-        [self.btnAirdrop setTitle:@"AIRDROP" forState:UIControlStateNormal];
-        [self.btnAccessory setTitle:@"ACCESSORY" forState:UIControlStateNormal];
-        [self.btnDrug setTitle:@"DRUG" forState:UIControlStateNormal];
-
-        [self.btnWeaponAR setTitle:@"AR" forState:UIControlStateNormal];
-        [self.btnWeaponSMG setTitle:@"SMG" forState:UIControlStateNormal];
-        [self.btnWeaponShotgun setTitle:@"SHOTGUN" forState:UIControlStateNormal];
-        [self.btnWeaponSniper setTitle:@"SNIPER" forState:UIControlStateNormal];
-
-        [self.btnArmorLv1 setTitle:@"ARMOR LV1" forState:UIControlStateNormal];
-        [self.btnArmorLv2 setTitle:@"ARMOR LV2" forState:UIControlStateNormal];
-        [self.btnArmorLv3 setTitle:@"ARMOR LV3" forState:UIControlStateNormal];
-        [self.btnAmmo setTitle:@"AMMO" forState:UIControlStateNormal];
-
-        if (self.sliderItemDist) self.sliderItemDist.name = @"DISTANCE";
-    }
-}
-
-#pragma mark - Horizontal Content Grid (4 Columns x Authentic Buttons)
-
-- (void)buildHorizontalContent {
+- (void)buildTabPages {
     __weak typeof(self) weakSelf = self;
 
-    const CGFloat colW = 110.0f;
-    const CGFloat colGap = 12.0f;
-    const CGFloat startX = 12.0f;
-    const CGFloat btnH = 20.0f;
-
-    CGFloat x0 = startX + 0 * (colW + colGap); // 12
-    CGFloat x1 = startX + 1 * (colW + colGap); // 134
-    CGFloat x2 = startX + 2 * (colW + colGap); // 256
-    CGFloat x3 = startX + 3 * (colW + colGap); // 378
+    const CGFloat sideW = [self currentSidebarWidth];
+    const CGFloat pageW = kMadnessPanelW - (sideW + 14.0f) - 8.0f;
+    const CGFloat pad = 6.0f;
+    const CGFloat gap = 10.0f;
+    const CGFloat colW = (pageW - pad * 2.0f - gap) * 0.5f;
+    const CGFloat x0 = pad;
+    const CGFloat x1 = pad + colW + gap;
+    const CGFloat btnH = 30.0f;
+    const CGFloat fullW = pageW - pad * 2.0f;
 
     // =========================================================================
-    // SECTION 1: > ESP PANEL
+    // TAB 0: ESP
     // =========================================================================
-    self.headerEsp = [self addSectionHeader:@"ESP PANEL" atY:4.0];
+    UIView *pageEsp = [[UIView alloc] initWithFrame:CGRectMake(0, 0, pageW, 324.0f)];
+    pageEsp.backgroundColor = UIColor.clearColor;
+    [self.scroll addSubview:pageEsp];
 
-    // Row 0 (y = 24): [ ENABLE ], [ DRAW LINE ], [ ENEMY NUMBER ], [ PLAYER HEALTH ]
-    self.btnEspEnable = [self btn:@"ENABLE" frame:CGRectMake(x0, 24, colW, btnH) inView:self.scroll italic:YES];
+    self.headerEsp = [self addSectionHeader:@"ESP PANEL" atY:4.0 inView:pageEsp];
+
+    self.btnEspEnable = [self btn:@"ENABLE" frame:CGRectMake(x0, 26, colW, btnH) inView:pageEsp italic:NO];
     self.btnEspEnable.on = ds_hosted_esp_enabled();
     self.btnEspEnable.onToggle = ^(BOOL isOn) {
         ds_hosted_esp_set_enabled(isOn);
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedEspEnabledKey];
     };
 
-    self.btnLine = [self btn:@"DRAW LINE" frame:CGRectMake(x1, 24, colW, btnH) inView:self.scroll italic:YES];
+    self.btnLine = [self btn:@"DRAW LINE" frame:CGRectMake(x1, 26, colW, btnH) inView:pageEsp italic:NO];
     self.btnLine.on = g_pubgEspLine;
     self.btnLine.onToggle = ^(BOOL isOn) {
         g_pubgEspLine = isOn;
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:@"pubg_line"];
     };
 
-    self.btnEnemyNum = [self btn:@"ENEMY NUMBER" frame:CGRectMake(x2, 24, colW, btnH) inView:self.scroll italic:YES];
+    self.btnEnemyNum = [self btn:@"ENEMY NUMBER" frame:CGRectMake(x0, 62, colW, btnH) inView:pageEsp italic:NO];
     self.btnEnemyNum.on = g_pubgEspEnemyNumber;
     self.btnEnemyNum.onToggle = ^(BOOL isOn) {
         g_pubgEspEnemyNumber = isOn;
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:@"pubg_enemy_num"];
     };
 
-    self.btnHealth = [self btn:@"PLAYER HEALTH" frame:CGRectMake(x3, 24, colW, btnH) inView:self.scroll italic:YES];
+    self.btnHealth = [self btn:@"PLAYER HEALTH" frame:CGRectMake(x1, 62, colW, btnH) inView:pageEsp italic:NO];
     self.btnHealth.on = g_pubgEspHealth;
     self.btnHealth.onToggle = ^(BOOL isOn) {
         g_pubgEspHealth = isOn;
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:@"pubg_health"];
     };
 
-    // Row 1 (y = 48): [ DRAW BONE ], [ DRAW SRADAR ], [ PLAYER NAME ], [ PLAYER DIS ]
-    self.btnBone = [self btn:@"DRAW BONE" frame:CGRectMake(x0, 48, colW, btnH) inView:self.scroll italic:YES];
+    self.btnBone = [self btn:@"DRAW BONE" frame:CGRectMake(x0, 98, colW, btnH) inView:pageEsp italic:NO];
     self.btnBone.on = g_pubgEspSkeleton;
     self.btnBone.onToggle = ^(BOOL isOn) {
         g_pubgEspSkeleton = isOn;
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:@"pubg_skeleton"];
     };
 
-    self.btnRadar = [self btn:@"DRAW SRADAR" frame:CGRectMake(x1, 48, colW, btnH) inView:self.scroll italic:YES];
+    self.btnRadar = [self btn:@"DRAW SRADAR" frame:CGRectMake(x1, 98, colW, btnH) inView:pageEsp italic:NO];
     self.btnRadar.on = g_pubgEspRadar;
     self.btnRadar.onToggle = ^(BOOL isOn) {
         g_pubgEspRadar = isOn;
@@ -770,51 +989,49 @@ static const CGFloat kMadnessPanelH = 325.0f;
         weakSelf.dragMap.hidden = !isOn;
     };
 
-    self.btnName = [self btn:@"PLAYER NAME" frame:CGRectMake(x2, 48, colW, btnH) inView:self.scroll italic:YES];
+    self.btnName = [self btn:@"PLAYER NAME" frame:CGRectMake(x0, 134, colW, btnH) inView:pageEsp italic:NO];
     self.btnName.on = g_pubgEspName;
     self.btnName.onToggle = ^(BOOL isOn) {
         g_pubgEspName = isOn;
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:@"pubg_name"];
     };
 
-    self.btnDist = [self btn:@"PLAYER DIS" frame:CGRectMake(x3, 48, colW, btnH) inView:self.scroll italic:YES];
+    self.btnDist = [self btn:@"PLAYER DIS" frame:CGRectMake(x1, 134, colW, btnH) inView:pageEsp italic:NO];
     self.btnDist.on = g_pubgEspDist;
     self.btnDist.onToggle = ^(BOOL isOn) {
         g_pubgEspDist = isOn;
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:@"pubg_dist"];
     };
 
-    // Row 2 (y = 72): [ 3D BOX ], [ ARROW 360 ], [ PLAYER TEAM ], [ PLAYER FLAG ]
-    self.btn3D = [self btn:@"3D BOX" frame:CGRectMake(x0, 72, colW, btnH) inView:self.scroll italic:YES];
+    self.btn3D = [self btn:@"3D BOX" frame:CGRectMake(x0, 170, colW, btnH) inView:pageEsp italic:NO];
     self.btn3D.on = g_pubgEspBox;
     self.btn3D.onToggle = ^(BOOL isOn) {
         g_pubgEspBox = isOn;
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:@"pubg_box"];
     };
 
-    self.btnArrow = [self btn:@"ARROW 360" frame:CGRectMake(x1, 72, colW, btnH) inView:self.scroll italic:YES];
+    self.btnArrow = [self btn:@"ARROW 360" frame:CGRectMake(x1, 170, colW, btnH) inView:pageEsp italic:NO];
     self.btnArrow.on = g_pubgEspArrow;
     self.btnArrow.onToggle = ^(BOOL isOn) {
         g_pubgEspArrow = isOn;
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:@"pubg_arrow"];
     };
 
-    self.btnTeam = [self btn:@"PLAYER TEAM" frame:CGRectMake(x2, 72, colW, btnH) inView:self.scroll italic:YES];
+    self.btnTeam = [self btn:@"PLAYER TEAM" frame:CGRectMake(x0, 206, colW, btnH) inView:pageEsp italic:NO];
     self.btnTeam.on = g_pubgEspTeam;
     self.btnTeam.onToggle = ^(BOOL isOn) {
         g_pubgEspTeam = isOn;
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:@"pubg_team"];
     };
 
-    self.btnFlag = [self btn:@"PLAYER FLAG" frame:CGRectMake(x3, 72, colW, btnH) inView:self.scroll italic:YES];
+    self.btnFlag = [self btn:@"PLAYER FLAG" frame:CGRectMake(x1, 206, colW, btnH) inView:pageEsp italic:NO];
     self.btnFlag.on = g_pubgEspFlag;
     self.btnFlag.onToggle = ^(BOOL isOn) {
         g_pubgEspFlag = isOn;
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:@"pubg_flag"];
     };
 
-    // Distance Slider (y = 96): [ 500 ]  DISTANCE
-    self.sliderEspDist = [[MenuSliderRow alloc] initWithFrame:CGRectMake(12, 96, 476, 20) min:50 max:500 value:g_dspubgMaxDistance name:@"DISTANCE"];
+    self.sliderEspDist = [[MenuSliderRow alloc] initWithFrame:CGRectMake(x0, 244, fullW, 28) min:50 max:500 value:g_dspubgMaxDistance name:@"DISTANCE"];
     self.sliderEspDist.displayMode = MenuSliderDisplayRaw;
     self.sliderEspDist.onChange = ^(float v) {
         g_dspubgMaxDistance = v;
@@ -823,15 +1040,26 @@ static const CGFloat kMadnessPanelH = 325.0f;
         g_dspubgMaxDistance = v;
         [NSUserDefaults.standardUserDefaults setFloat:v forKey:@"pubg_zoom_dist"];
     };
-    [self.scroll addSubview:self.sliderEspDist];
+    [pageEsp addSubview:self.sliderEspDist];
+
+    self.btnResetAll = [self btn:@"RESET ALL" frame:CGRectMake(x0, 280, fullW, btnH) inView:pageEsp italic:NO];
+    self.btnResetAll.on = NO;
+    self.btnResetAll.onToggle = ^(BOOL isOn) {
+        (void)isOn;
+        [weakSelf resetToDefaults];
+        weakSelf.btnResetAll.on = NO;
+    };
 
     // =========================================================================
-    // SECTION 2: > MATERIAL PANEL
+    // TAB 1: LOOT / MATERIAL
     // =========================================================================
-    self.headerMaterial = [self addSectionHeader:@"MATERIAL PANEL" atY:122.0];
+    UIView *pageLoot = [[UIView alloc] initWithFrame:CGRectMake(0, 0, pageW, 396.0f)];
+    pageLoot.backgroundColor = UIColor.clearColor;
+    [self.scroll addSubview:pageLoot];
 
-    // Row 0 (y = 142): [ ENABLE ], [ VEHICLE ], [ GRENADE WARN ], [ LOOT BOX ]
-    self.btnMatEnable = [self btn:@"ENABLE" frame:CGRectMake(x0, 142, colW, btnH) inView:self.scroll italic:YES];
+    self.headerMaterial = [self addSectionHeader:@"MATERIAL PANEL" atY:4.0 inView:pageLoot];
+
+    self.btnMatEnable = [self btn:@"ENABLE" frame:CGRectMake(x0, 26, colW, btnH) inView:pageLoot italic:NO];
     self.btnMatEnable.on = (g_pubgEspWeaponAR || g_pubgEspWeaponSMG || g_pubgEspWeaponShotgun ||
                             g_pubgEspWeaponSniper || g_pubgEspArmorLv1 || g_pubgEspArmorLv2 ||
                             g_pubgEspArmorLv3 || g_pubgEspScope || g_pubgEspVehicle ||
@@ -893,7 +1121,7 @@ static const CGFloat kMadnessPanelH = 325.0f;
         [def setBool:isOn forKey:@"pubg_ammo"];
     };
 
-    self.btnVeh = [self btn:@"VEHICLE" frame:CGRectMake(x1, 142, colW, btnH) inView:self.scroll italic:YES];
+    self.btnVeh = [self btn:@"VEHICLE" frame:CGRectMake(x1, 26, colW, btnH) inView:pageLoot italic:NO];
     self.btnVeh.on = g_pubgEspVehicle;
     self.btnVeh.onToggle = ^(BOOL isOn) {
         g_pubgEspVehicle = isOn;
@@ -902,114 +1130,107 @@ static const CGFloat kMadnessPanelH = 325.0f;
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:@"pubg_vehicle"];
     };
 
-    self.btnGrenade = [self btn:@"GRENADE WARN" frame:CGRectMake(x2, 142, colW, btnH) inView:self.scroll italic:YES];
+    self.btnGrenade = [self btn:@"GRENADE WARN" frame:CGRectMake(x0, 62, colW, btnH) inView:pageLoot italic:NO];
     self.btnGrenade.on = g_pubgEspGrenade;
     self.btnGrenade.onToggle = ^(BOOL isOn) {
         g_pubgEspGrenade = isOn;
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:@"pubg_grenade"];
     };
 
-    self.btnLootBox = [self btn:@"LOOT BOX" frame:CGRectMake(x3, 142, colW, btnH) inView:self.scroll italic:YES];
+    self.btnLootBox = [self btn:@"LOOT BOX" frame:CGRectMake(x1, 62, colW, btnH) inView:pageLoot italic:NO];
     self.btnLootBox.on = g_pubgEspCrate;
     self.btnLootBox.onToggle = ^(BOOL isOn) {
         g_pubgEspCrate = isOn;
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:@"pubg_crate"];
     };
 
-    // Row 1 (y = 166): [ FLARE GUN ], [ AIRDROP ], [ ACCESSORY ], [ DRUG ]
-    self.btnFlareGun = [self btn:@"FLARE GUN" frame:CGRectMake(x0, 166, colW, btnH) inView:self.scroll italic:YES];
+    self.btnFlareGun = [self btn:@"FLARE GUN" frame:CGRectMake(x0, 98, colW, btnH) inView:pageLoot italic:NO];
     self.btnFlareGun.on = g_pubgEspFlareGun;
     self.btnFlareGun.onToggle = ^(BOOL isOn) {
         g_pubgEspFlareGun = isOn;
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:@"pubg_flaregun"];
     };
 
-    self.btnAirdrop = [self btn:@"AIRDROP" frame:CGRectMake(x1, 166, colW, btnH) inView:self.scroll italic:YES];
+    self.btnAirdrop = [self btn:@"AIRDROP" frame:CGRectMake(x1, 98, colW, btnH) inView:pageLoot italic:NO];
     self.btnAirdrop.on = g_pubgEspCrate;
     self.btnAirdrop.onToggle = ^(BOOL isOn) {
         g_pubgEspCrate = isOn;
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:@"pubg_crate"];
     };
 
-    self.btnAccessory = [self btn:@"ACCESSORY" frame:CGRectMake(x2, 166, colW, btnH) inView:self.scroll italic:YES];
+    self.btnAccessory = [self btn:@"ACCESSORY" frame:CGRectMake(x0, 134, colW, btnH) inView:pageLoot italic:NO];
     self.btnAccessory.on = g_pubgEspScope;
     self.btnAccessory.onToggle = ^(BOOL isOn) {
         g_pubgEspScope = isOn;
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:@"pubg_scope"];
     };
 
-    self.btnDrug = [self btn:@"DRUG" frame:CGRectMake(x3, 166, colW, btnH) inView:self.scroll italic:YES];
+    self.btnDrug = [self btn:@"DRUG" frame:CGRectMake(x1, 134, colW, btnH) inView:pageLoot italic:NO];
     self.btnDrug.on = g_pubgEspDrug;
     self.btnDrug.onToggle = ^(BOOL isOn) {
         g_pubgEspDrug = isOn;
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:@"pubg_drug"];
     };
 
-    // Thin yellow separator line (y = 191)
-    UIView *sep = [[UIView alloc] initWithFrame:CGRectMake(12, 191, 476, 0.8)];
-    sep.backgroundColor = [[UIColor yellowColor] colorWithAlphaComponent:0.45];
-    [self.scroll addSubview:sep];
+    self.headerWeapons = [self addSectionHeader:@"WEAPONS & ARMOR" atY:176.0 inView:pageLoot];
 
-    // Row 2 (y = 196): [ AR ], [ SMG ], [ SHOTGUN ], [ SNIPER ]
-    self.btnWeaponAR = [self btn:@"AR" frame:CGRectMake(x0, 196, colW, btnH) inView:self.scroll italic:YES];
+    self.btnWeaponAR = [self btn:@"AR" frame:CGRectMake(x0, 198, colW, btnH) inView:pageLoot italic:NO];
     self.btnWeaponAR.on = g_pubgEspWeaponAR;
     self.btnWeaponAR.onToggle = ^(BOOL isOn) {
         g_pubgEspWeaponAR = isOn;
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:@"pubg_weapon_ar"];
     };
 
-    self.btnWeaponSMG = [self btn:@"SMG" frame:CGRectMake(x1, 196, colW, btnH) inView:self.scroll italic:YES];
+    self.btnWeaponSMG = [self btn:@"SMG" frame:CGRectMake(x1, 198, colW, btnH) inView:pageLoot italic:NO];
     self.btnWeaponSMG.on = g_pubgEspWeaponSMG;
     self.btnWeaponSMG.onToggle = ^(BOOL isOn) {
         g_pubgEspWeaponSMG = isOn;
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:@"pubg_weapon_smg"];
     };
 
-    self.btnWeaponShotgun = [self btn:@"SHOTGUN" frame:CGRectMake(x2, 196, colW, btnH) inView:self.scroll italic:YES];
+    self.btnWeaponShotgun = [self btn:@"SHOTGUN" frame:CGRectMake(x0, 234, colW, btnH) inView:pageLoot italic:NO];
     self.btnWeaponShotgun.on = g_pubgEspWeaponShotgun;
     self.btnWeaponShotgun.onToggle = ^(BOOL isOn) {
         g_pubgEspWeaponShotgun = isOn;
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:@"pubg_weapon_shotgun"];
     };
 
-    self.btnWeaponSniper = [self btn:@"SNIPER" frame:CGRectMake(x3, 196, colW, btnH) inView:self.scroll italic:YES];
+    self.btnWeaponSniper = [self btn:@"SNIPER" frame:CGRectMake(x1, 234, colW, btnH) inView:pageLoot italic:NO];
     self.btnWeaponSniper.on = g_pubgEspWeaponSniper;
     self.btnWeaponSniper.onToggle = ^(BOOL isOn) {
         g_pubgEspWeaponSniper = isOn;
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:@"pubg_weapon_sniper"];
     };
 
-    // Row 3 (y = 220): [ LEVEL 1 ], [ LEVEL 2 ], [ LEVEL 3 ], [ AMMO ]
-    self.btnArmorLv1 = [self btn:@"LEVEL 1" frame:CGRectMake(x0, 220, colW, btnH) inView:self.scroll italic:YES];
+    self.btnArmorLv1 = [self btn:@"LEVEL 1" frame:CGRectMake(x0, 270, colW, btnH) inView:pageLoot italic:NO];
     self.btnArmorLv1.on = g_pubgEspArmorLv1;
     self.btnArmorLv1.onToggle = ^(BOOL isOn) {
         g_pubgEspArmorLv1 = isOn;
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:@"pubg_armor_lv1"];
     };
 
-    self.btnArmorLv2 = [self btn:@"LEVEL 2" frame:CGRectMake(x1, 220, colW, btnH) inView:self.scroll italic:YES];
+    self.btnArmorLv2 = [self btn:@"LEVEL 2" frame:CGRectMake(x1, 270, colW, btnH) inView:pageLoot italic:NO];
     self.btnArmorLv2.on = g_pubgEspArmorLv2;
     self.btnArmorLv2.onToggle = ^(BOOL isOn) {
         g_pubgEspArmorLv2 = isOn;
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:@"pubg_armor_lv2"];
     };
 
-    self.btnArmorLv3 = [self btn:@"LEVEL 3" frame:CGRectMake(x2, 220, colW, btnH) inView:self.scroll italic:YES];
+    self.btnArmorLv3 = [self btn:@"LEVEL 3" frame:CGRectMake(x0, 306, colW, btnH) inView:pageLoot italic:NO];
     self.btnArmorLv3.on = g_pubgEspArmorLv3;
     self.btnArmorLv3.onToggle = ^(BOOL isOn) {
         g_pubgEspArmorLv3 = isOn;
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:@"pubg_armor_lv3"];
     };
 
-    self.btnAmmo = [self btn:@"AMMO" frame:CGRectMake(x3, 220, colW, btnH) inView:self.scroll italic:YES];
+    self.btnAmmo = [self btn:@"AMMO" frame:CGRectMake(x1, 306, colW, btnH) inView:pageLoot italic:NO];
     self.btnAmmo.on = g_pubgEspAmmo;
     self.btnAmmo.onToggle = ^(BOOL isOn) {
         g_pubgEspAmmo = isOn;
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:@"pubg_ammo"];
     };
 
-    // Material Distance Slider (y = 246): [ 300 ]  DISTANCE
-    self.sliderItemDist = [[MenuSliderRow alloc] initWithFrame:CGRectMake(12, 246, 476, 20) min:50 max:500 value:g_pubgItemMaxDistance name:@"DISTANCE"];
+    self.sliderItemDist = [[MenuSliderRow alloc] initWithFrame:CGRectMake(x0, 346, fullW, 28) min:50 max:500 value:g_pubgItemMaxDistance name:@"DISTANCE"];
     self.sliderItemDist.displayMode = MenuSliderDisplayRaw;
     self.sliderItemDist.onChange = ^(float v) {
         g_pubgItemMaxDistance = v;
@@ -1018,10 +1239,173 @@ static const CGFloat kMadnessPanelH = 325.0f;
         g_pubgItemMaxDistance = v;
         [NSUserDefaults.standardUserDefaults setFloat:v forKey:@"pubg_item_dist"];
     };
-    [self.scroll addSubview:self.sliderItemDist];
+    [pageLoot addSubview:self.sliderItemDist];
 
-    self.scroll.contentSize = CGSizeMake(kMadnessPanelW, 280);
-    [self updateLanguage:self.currentLang];
+    self.tabPages = @[pageEsp, pageLoot];
+}
+
+#pragma mark - Clock & Contact
+
+- (void)startClock {
+    self.lastBatteryPct = -1;
+    [UIDevice currentDevice].batteryMonitoringEnabled = YES;
+    self.clockTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 target:self selector:@selector(tickClock) userInfo:nil repeats:YES];
+    self.clockTimer.tolerance = 0.25;
+}
+
+- (void)willMoveToSuperview:(UIView *)newSuperview {
+    [super willMoveToSuperview:newSuperview];
+    if (!newSuperview) {
+        [self.clockTimer invalidate];
+        self.clockTimer = nil;
+    }
+}
+
+- (void)dealloc {
+    [self.clockTimer invalidate];
+    self.clockTimer = nil;
+}
+
+- (void)tickClock {
+    if (!self.asize) return;
+    NSString *ds = [self.ttime stringFromDate:[NSDate date]];
+    self.clockLabel.text = ds ?: @"";
+    float lvl = [UIDevice currentDevice].batteryLevel;
+    if (lvl < 0) lvl = 1.0f;
+    NSInteger pct = (NSInteger)llroundf(lvl * 100.0f);
+    if (pct != self.lastBatteryPct) {
+        self.lastBatteryPct = pct;
+        self.batteryLabel.text = [NSString stringWithFormat:@"%ld%%", (long)pct];
+    }
+}
+
+- (void)contactTapped {
+    [self.haptic impactOccurred];
+    NSURL *u = [NSURL URLWithString:@"https://t.me/DLX07"];
+    if ([[UIApplication sharedApplication] canOpenURL:u]) {
+        [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
+    }
+}
+
+- (void)selectEng {
+    if ([self.currentLang isEqualToString:@"ENG"]) return;
+    [self.haptic impactOccurred];
+    [self updateLanguage:@"ENG"];
+}
+
+- (void)selectVie {
+    if ([self.currentLang isEqualToString:@"VIE"]) return;
+    [self.haptic impactOccurred];
+    [self updateLanguage:@"VIE"];
+}
+
+- (void)updateLanguageDisplayOnly {
+    BOOL isVie = [self.currentLang isEqualToString:@"VIE"];
+    UIColor *darkText = [UIColor colorWithRed:0.04 green:0.10 blue:0.16 alpha:1.0];
+    if (isVie) {
+        self.btnVie.backgroundColor = DSLiquidAccent();
+        [self.btnVie setTitleColor:darkText forState:UIControlStateNormal];
+        self.btnEng.backgroundColor = UIColor.clearColor;
+        [self.btnEng setTitleColor:[UIColor colorWithWhite:0.90 alpha:0.85] forState:UIControlStateNormal];
+    } else {
+        self.btnEng.backgroundColor = DSLiquidAccent();
+        [self.btnEng setTitleColor:darkText forState:UIControlStateNormal];
+        self.btnVie.backgroundColor = UIColor.clearColor;
+        [self.btnVie setTitleColor:[UIColor colorWithWhite:0.90 alpha:0.85] forState:UIControlStateNormal];
+    }
+}
+
+- (void)updateLanguage:(NSString *)lang {
+    self.currentLang = lang;
+    [NSUserDefaults.standardUserDefaults setObject:lang forKey:@"madness_lang"];
+    [self updateLanguageDisplayOnly];
+
+    BOOL isVie = [lang isEqualToString:@"VIE"];
+    if (isVie) {
+        if (self.headerEsp) self.headerEsp.text = @"BẢNG ESP NGƯỜI CHƠI";
+        if (self.headerMaterial) self.headerMaterial.text = @"BẢNG HIỆN VẬT PHẨM";
+        if (self.headerWeapons) self.headerWeapons.text = @"VŨ KHÍ & GIÁP";
+        if (self.sloganLabel) self.sloganLabel.text = @"DARKSWORD KERNEL • CHÚC BẠN CHƠI VUI VẺ ;)";
+
+        [self.btnEspEnable setTitle:@"BẬT ESP" forState:UIControlStateNormal];
+        [self.btnLine setTitle:@"ĐƯỜNG KẺ" forState:UIControlStateNormal];
+        [self.btnEnemyNum setTitle:@"SỐ LƯỢNG ĐỊCH" forState:UIControlStateNormal];
+        [self.btnHealth setTitle:@"THANH MÁU" forState:UIControlStateNormal];
+        [self.btnBone setTitle:@"KHUNG XƯƠNG" forState:UIControlStateNormal];
+        [self.btnRadar setTitle:@"RADAR MINI" forState:UIControlStateNormal];
+        [self.btnName setTitle:@"TÊN ĐỊCH" forState:UIControlStateNormal];
+        [self.btnDist setTitle:@"KHOẢNG CÁCH" forState:UIControlStateNormal];
+        [self.btn3D setTitle:@"HỘP 3D" forState:UIControlStateNormal];
+        [self.btnArrow setTitle:@"MŨI TÊN 360" forState:UIControlStateNormal];
+        [self.btnTeam setTitle:@"SỐ ĐỘI" forState:UIControlStateNormal];
+        [self.btnFlag setTitle:@"QUỐC KỲ" forState:UIControlStateNormal];
+        [self.btnResetAll setTitle:@"MẶC ĐỊNH" forState:UIControlStateNormal];
+
+        if (self.sliderEspDist) self.sliderEspDist.name = @"KHOẢNG CÁCH";
+
+        [self.btnMatEnable setTitle:@"BẬT VẬT PHẨM" forState:UIControlStateNormal];
+        [self.btnVeh setTitle:@"XE CỘ" forState:UIControlStateNormal];
+        [self.btnGrenade setTitle:@"CẢNH BÁO LỰU" forState:UIControlStateNormal];
+        [self.btnLootBox setTitle:@"HÒM XÁC" forState:UIControlStateNormal];
+        [self.btnFlareGun setTitle:@"THÍNH ĐỎ" forState:UIControlStateNormal];
+        [self.btnAirdrop setTitle:@"HÒM THÍNH" forState:UIControlStateNormal];
+        [self.btnAccessory setTitle:@"PHỤ KIỆN" forState:UIControlStateNormal];
+        [self.btnDrug setTitle:@"HỒI MÁU" forState:UIControlStateNormal];
+
+        [self.btnWeaponAR setTitle:@"SÚNG AR" forState:UIControlStateNormal];
+        [self.btnWeaponSMG setTitle:@"SÚNG SMG" forState:UIControlStateNormal];
+        [self.btnWeaponShotgun setTitle:@"SHOTGUN" forState:UIControlStateNormal];
+        [self.btnWeaponSniper setTitle:@"SÚNG NGẮM" forState:UIControlStateNormal];
+
+        [self.btnArmorLv1 setTitle:@"GIÁP 1" forState:UIControlStateNormal];
+        [self.btnArmorLv2 setTitle:@"GIÁP 2" forState:UIControlStateNormal];
+        [self.btnArmorLv3 setTitle:@"GIÁP 3" forState:UIControlStateNormal];
+        [self.btnAmmo setTitle:@"ĐẠN DƯỢC" forState:UIControlStateNormal];
+
+        if (self.sliderItemDist) self.sliderItemDist.name = @"KHOẢNG CÁCH";
+    } else {
+        if (self.headerEsp) self.headerEsp.text = @"ESP PANEL";
+        if (self.headerMaterial) self.headerMaterial.text = @"MATERIAL PANEL";
+        if (self.headerWeapons) self.headerWeapons.text = @"WEAPONS & ARMOR";
+        if (self.sloganLabel) self.sloganLabel.text = @"DARKSWORD KERNEL • ENJOY THE GAME ;)";
+
+        [self.btnEspEnable setTitle:@"ENABLE" forState:UIControlStateNormal];
+        [self.btnLine setTitle:@"DRAW LINE" forState:UIControlStateNormal];
+        [self.btnEnemyNum setTitle:@"ENEMY NUMBER" forState:UIControlStateNormal];
+        [self.btnHealth setTitle:@"PLAYER HEALTH" forState:UIControlStateNormal];
+        [self.btnBone setTitle:@"DRAW BONE" forState:UIControlStateNormal];
+        [self.btnRadar setTitle:@"DRAW SRADAR" forState:UIControlStateNormal];
+        [self.btnName setTitle:@"PLAYER NAME" forState:UIControlStateNormal];
+        [self.btnDist setTitle:@"PLAYER DIS" forState:UIControlStateNormal];
+        [self.btn3D setTitle:@"3D BOX" forState:UIControlStateNormal];
+        [self.btnArrow setTitle:@"ARROW 360" forState:UIControlStateNormal];
+        [self.btnTeam setTitle:@"PLAYER TEAM" forState:UIControlStateNormal];
+        [self.btnFlag setTitle:@"PLAYER FLAG" forState:UIControlStateNormal];
+        [self.btnResetAll setTitle:@"RESET ALL" forState:UIControlStateNormal];
+
+        if (self.sliderEspDist) self.sliderEspDist.name = @"DISTANCE";
+
+        [self.btnMatEnable setTitle:@"ENABLE" forState:UIControlStateNormal];
+        [self.btnVeh setTitle:@"VEHICLE" forState:UIControlStateNormal];
+        [self.btnGrenade setTitle:@"GRENADE WARN" forState:UIControlStateNormal];
+        [self.btnLootBox setTitle:@"LOOT BOX" forState:UIControlStateNormal];
+        [self.btnFlareGun setTitle:@"FLARE GUN" forState:UIControlStateNormal];
+        [self.btnAirdrop setTitle:@"AIRDROP" forState:UIControlStateNormal];
+        [self.btnAccessory setTitle:@"ACCESSORY" forState:UIControlStateNormal];
+        [self.btnDrug setTitle:@"DRUG" forState:UIControlStateNormal];
+
+        [self.btnWeaponAR setTitle:@"AR" forState:UIControlStateNormal];
+        [self.btnWeaponSMG setTitle:@"SMG" forState:UIControlStateNormal];
+        [self.btnWeaponShotgun setTitle:@"SHOTGUN" forState:UIControlStateNormal];
+        [self.btnWeaponSniper setTitle:@"SNIPER" forState:UIControlStateNormal];
+
+        [self.btnArmorLv1 setTitle:@"ARMOR LV1" forState:UIControlStateNormal];
+        [self.btnArmorLv2 setTitle:@"ARMOR LV2" forState:UIControlStateNormal];
+        [self.btnArmorLv3 setTitle:@"ARMOR LV3" forState:UIControlStateNormal];
+        [self.btnAmmo setTitle:@"AMMO" forState:UIControlStateNormal];
+
+        if (self.sliderItemDist) self.sliderItemDist.name = @"DISTANCE";
+    }
 }
 
 #pragma mark - Reset to Defaults
@@ -1110,6 +1494,7 @@ static const CGFloat kMadnessPanelH = 325.0f;
     self.btnArrow.on = YES;
     self.btnTeam.on = YES;
     self.btnFlag.on = YES;
+    self.dragMap.hidden = NO;
     [self.sliderEspDist setSliderValue:400.0f];
 
     self.btnMatEnable.on = YES;
@@ -1131,7 +1516,7 @@ static const CGFloat kMadnessPanelH = 325.0f;
     [self.sliderItemDist setSliderValue:150.0f];
 }
 
-#pragma mark - Open / close (controllview order)
+#pragma mark - Open / Close (Liquid Glass spring animation)
 
 - (void)controllview {
     [self.haptic impactOccurred];
@@ -1159,12 +1544,33 @@ static const CGFloat kMadnessPanelH = 325.0f;
         if (pf.origin.x + targetW > maxW) pf.origin.x = MAX(10.0f, maxW - targetW - 10.0f);
         if (pf.origin.y + targetH > maxH) pf.origin.y = MAX(10.0f, maxH - targetH - 10.0f);
 
-        self.handleGlyph.frame = CGRectMake(4, 2, 16, 20);
-        self.handleGlyph.text = @"\u27C7";
-        self.handleGlyph.font = [UIFont boldSystemFontOfSize:20.0];
+        self.glassBlurView.hidden = NO;
+        self.glassTintView.hidden = NO;
+        self.glassTopSpecular.hidden = NO;
+        self.titleBox.hidden = NO;
+        self.clockLabel.hidden = NO;
+        self.batteryLabel.hidden = NO;
+        self.sloganLabel.hidden = NO;
+        self.sidebarView.hidden = NO;
+        self.sidebarDivider.hidden = NO;
+        self.scroll.hidden = NO;
+        [self tickClock];
 
-        const CGFloat titleW = targetW - 42.0f;
-        const CGFloat maxRight = titleW - 8.0f;
+        self.panel.backgroundColor = UIColor.clearColor;
+        self.panel.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.34].CGColor;
+        self.panel.layer.borderWidth = 1.1;
+        self.panel.layer.cornerRadius = 22.0;
+        self.panel.layer.cornerCurve = kCACornerCurveContinuous;
+
+        self.handle.frame = CGRectMake(8, 6, 26, 26);
+        self.handle.layer.cornerRadius = 13.0;
+        self.handleIcon.frame = self.handle.bounds;
+        self.handleIcon.image = [UIImage systemImageNamed:@"xmark"
+                                        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:11.0
+                                                                                                          weight:UIImageSymbolWeightBold]];
+
+        self.titleBox.frame = CGRectMake(40, 6, targetW - 48, 26);
+        const CGFloat maxRight = self.titleBox.bounds.size.width - 8.0f;
         const CGFloat chipGap = 6.0f;
         const CGFloat wEng = 28.0f, wVie = 26.0f, wContact = 56.0f;
         const CGFloat wHandle = 54.0f, wKernel = 112.0f;
@@ -1175,126 +1581,127 @@ static const CGFloat kMadnessPanelH = 325.0f;
         self.btnEng.hidden = !showLang;
         self.btnVie.hidden = !showLang;
         if (showLang) {
-            self.btnEng.frame = CGRectMake(cursor, 3, wEng, 18);
-            self.btnVie.frame = CGRectMake(cursor + wEng + 3.0f, 3, wVie, 18);
+            self.btnEng.frame = CGRectMake(cursor, 4, wEng, 18);
+            self.btnVie.frame = CGRectMake(cursor + wEng + 3.0f, 4, wVie, 18);
             cursor += wEng + 3.0f + wVie + chipGap;
         }
 
         BOOL showContact = showLang && (cursor + wContact <= maxRight);
         self.contactBtn.hidden = !showContact;
         if (showContact) {
-            self.contactBtn.frame = CGRectMake(cursor, 3, wContact, 18);
+            self.contactBtn.frame = CGRectMake(cursor, 4, wContact, 18);
             cursor += wContact + chipGap;
         }
 
         BOOL showHandle = showContact && (cursor + wHandle <= maxRight);
         self.handleMajed.hidden = !showHandle;
         if (showHandle) {
-            self.handleMajed.frame = CGRectMake(cursor, 3, wHandle, 18);
+            self.handleMajed.frame = CGRectMake(cursor, 4, wHandle, 18);
             cursor += wHandle + chipGap;
         }
 
         BOOL showKernel = showHandle && (cursor + wKernel <= maxRight);
         self.handleChan.hidden = !showKernel;
         if (showKernel) {
-            self.handleChan.frame = CGRectMake(maxRight - wKernel, 3, wKernel, 18);
+            self.handleChan.frame = CGRectMake(maxRight - wKernel, 4, wKernel, 18);
             self.handleChan.textAlignment = NSTextAlignmentRight;
         }
 
-        self.clockLabel.hidden = NO;
-        self.batteryLabel.hidden = NO;
-        self.sloganLabel.hidden = NO;
-        self.scroll.hidden = NO;
-        [self tickClock];
-
-        CGFloat contentW = MAX(kMadnessPanelW, targetW);
-        self.scroll.frame = CGRectMake(0, 50, targetW, targetH - 50);
-        self.scroll.contentSize = CGSizeMake(contentW, 280);
-        self.scroll.alwaysBounceHorizontal = (contentW > targetW + 0.5f);
+        CGFloat sideW = [self currentSidebarWidth];
+        CGFloat contentX = sideW + 14.0f;
+        CGFloat contentW = targetW - contentX - 8.0f;
+        CGFloat bodyH = targetH - kMadnessHeaderH - 8.0f;
 
         void (^applyOpen)(void) = ^{
-            self.panel.backgroundColor = MADPanelFill();
-            self.panel.layer.borderColor = UIColor.darkGrayColor.CGColor;
-            self.panel.layer.borderWidth = 1.0;
-            self.panel.layer.cornerRadius = 18.0;
-            self.panel.layer.cornerCurve = kCACornerCurveContinuous;
-            self.titleBox.frame = CGRectMake(34, 4, titleW, 24);
             self.panel.frame = CGRectMake(pf.origin.x, pf.origin.y, targetW, targetH);
-            self.scroll.alpha = 1.0f;
-            self.clockLabel.alpha = 1.0f;
-            self.batteryLabel.alpha = 1.0f;
-            self.sloganLabel.alpha = 1.0f;
+            self.glassTopSpecular.frame = CGRectMake(24, 0.5, targetW - 48, 1.0);
+            self.sloganLabel.frame = CGRectMake(200, 35, MAX(100, targetW - 212), 14);
+            self.sidebarView.frame = CGRectMake(8, kMadnessHeaderH, sideW, bodyH);
+            self.sidebarDivider.frame = CGRectMake(sideW + 11.0f, kMadnessHeaderH + 6.0f, 0.8f, MAX(20, bodyH - 12.0f));
+            self.sidebarToggleBtn.frame = CGRectMake(6, bodyH - 34.0f, sideW - 12.0f, 28.0f);
+            self.scroll.frame = CGRectMake(contentX, kMadnessHeaderH, contentW, bodyH);
+            [self layoutTabPagesForWidth:contentW];
         };
 
         if (animated) {
-            self.scroll.alpha = 0.0f;
-            self.clockLabel.alpha = 0.0f;
-            self.batteryLabel.alpha = 0.0f;
-            self.sloganLabel.alpha = 0.0f;
-            [UIView animateWithDuration:0.18
-                                  delay:0.0
-                                options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionCurveEaseOut
+            [UIView animateWithDuration:0.30
+                                  delay:0
+                 usingSpringWithDamping:0.82
+                  initialSpringVelocity:0.5
+                                options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
                              animations:applyOpen
                              completion:nil];
         } else {
             applyOpen();
         }
+
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        self.glassAmbientGlow.frame = CGRectMake(0, 0, targetW, targetH);
+        self.glassSheenLayer.frame = CGRectMake(0, 0, targetW, targetH);
+        [CATransaction commit];
+
+        [self applySidebarStateAnimated:NO];
+        [self selectTabIndex:self.selectedTabIndex animated:NO];
     } else {
         self.asize = NO;
         self.isShowMenu = NO;
         g_hostedMenuExpanded = NO;
 
         CGRect pf = self.panel.frame;
+        self.glassBlurView.hidden = YES;
+        self.glassTintView.hidden = YES;
+        self.glassTopSpecular.hidden = YES;
+        self.scroll.hidden = YES;
+        self.sidebarView.hidden = YES;
+        self.sidebarDivider.hidden = YES;
+        self.clockLabel.hidden = YES;
+        self.batteryLabel.hidden = YES;
+        self.sloganLabel.hidden = YES;
+
+        self.titleBox.hidden = YES;
         self.btnEng.hidden = YES;
         self.btnVie.hidden = YES;
         self.contactBtn.hidden = YES;
         self.handleMajed.hidden = YES;
         self.handleChan.hidden = YES;
 
-        self.handleGlyph.frame = CGRectMake(5, 2, 15, 18);
-        self.handleGlyph.text = @"⋗";
-        self.handleGlyph.font = [UIFont boldSystemFontOfSize:25.0];
+        self.panel.backgroundColor = UIColor.clearColor;
+        self.panel.layer.borderWidth = 0.0;
+        self.panel.layer.cornerRadius = 16.0;
 
         void (^applyClose)(void) = ^{
-            self.panel.frame = CGRectMake(pf.origin.x, pf.origin.y, 158, 30);
-            self.panel.backgroundColor = UIColor.clearColor;
-            self.panel.layer.borderWidth = 0.0;
-            self.titleBox.frame = CGRectMake(32, 3, 118, 24);
-            self.scroll.alpha = 0.0f;
-            self.clockLabel.alpha = 0.0f;
-            self.batteryLabel.alpha = 0.0f;
-            self.sloganLabel.alpha = 0.0f;
-        };
-
-        void (^finishClose)(BOOL) = ^(BOOL finished) {
-            if (!self.asize) {
-                self.scroll.hidden = YES;
-                self.clockLabel.hidden = YES;
-                self.batteryLabel.hidden = YES;
-                self.sloganLabel.hidden = YES;
-            }
+            self.panel.frame = CGRectMake(pf.origin.x, pf.origin.y, 32, 32);
+            self.handle.frame = CGRectMake(2, 2, 28, 28);
+            self.handle.layer.cornerRadius = 14.0;
+            self.handleIcon.frame = self.handle.bounds;
         };
 
         if (animated) {
-            [UIView animateWithDuration:0.16
-                                  delay:0.0
-                                options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionCurveEaseOut
+            [UIView animateWithDuration:0.22
+                                  delay:0
+                                options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseInOut | UIViewAnimationOptionAllowUserInteraction
                              animations:applyClose
-                             completion:finishClose];
+                             completion:nil];
         } else {
             applyClose();
-            finishClose(YES);
         }
+
+        self.handleIcon.image = [UIImage systemImageNamed:@"chevron.right"
+                                        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:12.0
+                                                                                                          weight:UIImageSymbolWeightBold]];
     }
 }
 
 - (void)titleBoxTapped:(UITapGestureRecognizer *)gr {
+    (void)gr;
     if (!self.asize) {
         [self controllview];
     }
 }
 
 - (void)handleTapped:(UIButton *)sender {
+    (void)sender;
     if (self.asize) [self controllview1]; else [self controllview];
 }
 
@@ -1307,28 +1714,12 @@ static const CGFloat kMadnessPanelH = 325.0f;
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
     if (gestureRecognizer == self.panGesture) {
-        // Do not intercept taps on the expand/collapse handle button
-        if ([touch.view isDescendantOfView:self.handle]) {
-            return NO;
-        }
-        // Do not intercept taps on the contact button
-        if ([touch.view isDescendantOfView:self.contactBtn]) {
-            return NO;
-        }
-        // Do not intercept taps on language buttons
-        if ([touch.view isDescendantOfView:self.btnEng] || [touch.view isDescendantOfView:self.btnVie]) {
-            return NO;
-        }
-        // In collapsed mode: allow panning anywhere on the bar
-        if (!self.asize) {
-            return YES;
-        }
-        // In expanded mode: allow panning from top header area (above scroll view)
+        if (!self.asize) return YES;
+        if ([touch.view isDescendantOfView:self.handle]) return NO;
+        if ([touch.view isDescendantOfView:self.contactBtn]) return NO;
+        if ([touch.view isDescendantOfView:self.btnEng] || [touch.view isDescendantOfView:self.btnVie]) return NO;
         CGPoint loc = [touch locationInView:self.panel];
-        if (loc.y < 50.0f) {
-            return YES;
-        }
-        return NO;
+        return loc.y < kMadnessHeaderH;
     }
     return YES;
 }
@@ -1383,22 +1774,17 @@ static const CGFloat kMadnessPanelH = 325.0f;
 
 #pragma mark - Preview hooks
 
-- (void)previewResetUIState {
-    [self resetToDefaults];
-}
-
+- (void)previewResetUIState { [self resetToDefaults]; }
 - (void)previewOpen { [self setExpanded:YES animated:NO]; }
 - (void)previewClose { [self setExpanded:NO animated:NO]; }
-- (void)previewSelectTab:(NSUInteger)index { (void)index; }
-- (void)previewLongPressToggle {
-    if (self.asize) [self controllview1]; else [self controllview];
-}
+- (void)previewSelectTab:(NSUInteger)index { [self selectTabIndex:index animated:NO]; }
+- (void)previewLongPressToggle { if (self.asize) [self controllview1]; else [self controllview]; }
 - (void)previewNudgePanel:(CGPoint)delta {
     CGPoint c = self.panel.center;
     self.panel.center = CGPointMake(c.x + delta.x, c.y + delta.y);
 }
 - (UIView *)menuPanel { return self.panel; }
-- (id)previewPageSwitch { return nil; }
+- (id)previewPageSwitch { return self.sidebarView; }
 - (UIScrollView *)previewScroll { return self.scroll; }
 - (void)previewSetScrollOffset:(CGPoint)o { self.scroll.contentOffset = o; }
 - (void)previewToggleFirstButton {
@@ -1410,7 +1796,6 @@ static const CGFloat kMadnessPanelH = 325.0f;
 
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
     UIView *hit = [super hitTest:point withEvent:event];
-    /* Touches on empty overlay must reach the app underneath */
     if (hit == self) return nil;
     return hit;
 }
