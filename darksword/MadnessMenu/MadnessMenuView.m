@@ -63,6 +63,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
 @property (nonatomic, strong) UIButton *handle;
 @property (nonatomic, strong) UIVisualEffectView *handleBlurView;
 @property (nonatomic, strong) UIImageView *handleIcon;
+@property (nonatomic, strong) UITapGestureRecognizer *handleTap;
 @property (nonatomic, strong) UILongPressGestureRecognizer *handleLong;
 @property (nonatomic, strong) NSDateFormatter *ttime;
 @property (nonatomic, strong) NSTimer *clockTimer;
@@ -331,7 +332,9 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     self.handleBlurView.userInteractionEnabled = NO;
     [self.handle insertSubview:self.handleBlurView atIndex:0];
 
-    [self.handle addTarget:self action:@selector(handleTapped:) forControlEvents:UIControlEventTouchUpInside];
+    self.handleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTapped:)];
+    [self.handleTap requireGestureRecognizerToFail:self.panGesture];
+    [self.handle addGestureRecognizer:self.handleTap];
     self.handleLong = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleLongPress:)];
     self.handleLong.minimumPressDuration = 0.5;
     [self.handle addGestureRecognizer:self.handleLong];
@@ -478,6 +481,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     self.scroll.showsVerticalScrollIndicator = YES;
     self.scroll.indicatorStyle = UIScrollViewIndicatorStyleWhite;
     self.scroll.directionalLockEnabled = YES;
+    self.scroll.delaysContentTouches = NO;
     self.scroll.backgroundColor = UIColor.clearColor;
     self.scroll.clipsToBounds = YES;
     self.scroll.hidden = YES;
