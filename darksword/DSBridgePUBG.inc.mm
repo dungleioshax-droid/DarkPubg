@@ -124,6 +124,7 @@ static std::vector<uint64_t> s_trackedLevelVehicles;
 static uint64_t s_lastMatchWorld = 0;
 static uint64_t s_lastMatchLevel = 0;
 static bool s_lastMatchMapIsLobby = false;
+static bool s_lastMatchNamesCalibrated = false;
 static uint64_t g_dspubgWorldLevelsOff = 0;
 static uint64_t g_dspubgLevelActorsOff = 0;
 static uint64_t s_cachedWorldLevels[64] = {};
@@ -2244,6 +2245,7 @@ static void ds_pubg_reset_match_caches(void) {
     s_lastMatchWorld = 0;
     s_lastMatchLevel = 0;
     s_lastMatchMapIsLobby = false;
+    s_lastMatchNamesCalibrated = false;
     g_dspubgWorldLevelsOff = 0;
     g_dspubgLevelActorsOff = 0;
     s_cachedWorldLevelCount = 0;
@@ -2505,6 +2507,7 @@ static inline bool ds_pubg_is_lobby_name(const char *name) {
         return false;
     }
     return (strcasestr(name, "Lobby") != NULL ||
+            strcasestr(name, "MainCity") != NULL ||
             strcasestr(name, "Frontend") != NULL ||
             strcasestr(name, "Login") != NULL ||
             strcasestr(name, "Menu") != NULL ||
@@ -2515,8 +2518,9 @@ static bool ds_pubg_is_in_match(uint64_t world, uint64_t playerController, uint6
     if (!world || !ds_pubg_valid(world)) return false;
 
     uint64_t level = ds_pubg_read_ptr(world + 0x30ULL);
+    bool namesReady = (g_dspubgGNames != 0 && g_dspubgNamesCalibrated);
 
-    if (world != s_lastMatchWorld || level != s_lastMatchLevel) {
+    if (world != s_lastMatchWorld || level != s_lastMatchLevel || (!s_lastMatchNamesCalibrated && namesReady)) {
         memset(g_dspubgActorCache, 0, sizeof(g_dspubgActorCache));
         s_cachedLootCount = 0;
         s_levelScanTick = 0;
@@ -2551,6 +2555,7 @@ static bool ds_pubg_is_in_match(uint64_t world, uint64_t playerController, uint6
         s_lastMatchWorld = world;
         s_lastMatchLevel = level;
         s_lastMatchMapIsLobby = isLobbyMap;
+        s_lastMatchNamesCalibrated = namesReady;
     }
     if (s_lastMatchMapIsLobby) {
         return false;
@@ -2583,6 +2588,10 @@ static bool ds_pubg_is_in_match(uint64_t world, uint64_t playerController, uint6
         return false;
     }
 
+    if (!namesReady && (!localPawn || !ds_pubg_valid(localPawn))) {
+        return false;
+    }
+
     uint64_t netDriver = ds_pubg_read_ptr(world + 0x38ULL);
     if (!netDriver || !ds_pubg_valid(netDriver)) {
         netDriver = ds_pubg_read_ptr(world + 0x98ULL);
@@ -2598,10 +2607,6 @@ static bool ds_pubg_is_in_match(uint64_t world, uint64_t playerController, uint6
         if (serverConn && ds_pubg_valid(serverConn)) {
             return true;
         }
-    }
-
-    if (hasGsName && strcasestr(gsName, "MainCity") != NULL) {
-        return false;
     }
 
     bool isMatchGs = (hasGsName && (strcasestr(gsName, "STExtra") != NULL ||
