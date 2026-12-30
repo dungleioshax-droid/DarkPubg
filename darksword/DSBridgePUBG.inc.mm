@@ -2586,7 +2586,12 @@ static bool ds_pubg_is_in_match(uint64_t world, uint64_t playerController, uint6
     }
 
     if (!namesReady && (!localPawn || !ds_pubg_valid(localPawn))) {
-        return false;
+        uint32_t paCount = (gs && ds_pubg_valid(gs))
+            ? ds_pubg_read_u32(gs + kDSPUBGGameStatePlayerArrayOffset + 8ULL)
+            : 0;
+        if (paCount < 2 || paCount > 128) {
+            return false;
+        }
     }
 
     uint64_t netDriver = ds_pubg_read_ptr(world + 0x38ULL);
