@@ -2925,6 +2925,9 @@ static void ds_pubg_tick_impl(void) {
     }
 
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    static uint64_t s_lastTickWorld = 0;
+    static CFAbsoluteTime s_lobbyRefreshAt = 0;
+    static CFAbsoluteTime s_camFailSince = 0;
 
     uint64_t world = 0;
     if (g_dspubgEngineRva) {
@@ -2976,6 +2979,8 @@ static void ds_pubg_tick_impl(void) {
     }
 
     if (!world) {
+        s_lastTickWorld = 0;
+        s_camFailSince = 0;
         ds_pubg_reset_match_caches();
         g_dspubgCachedWorld = 0;
         if (!g_dspubgEngineRva) {
@@ -2986,6 +2991,16 @@ static void ds_pubg_tick_impl(void) {
         g_dspubgLastBotCount = 0;
         return;
     }
+
+    if (s_lastTickWorld != 0 && world != s_lastTickWorld) {
+        // World transitioned (e.g. Lobby -> Match or Match -> Lobby): flush
+        // stale physical-page shmem mappings from the previous UWorld/heap.
+        ds_debug_shmem_flush_ex(NO);
+        ds_debug_vm_regions_request_async(g_dspubgVmMap, (pid_t)g_dspubgPid);
+        ds_pubg_reset_match_caches();
+        s_camFailSince = 0;
+    }
+    s_lastTickWorld = world;
 
     if (!g_dspubgGNames || !g_dspubgNamesCalibrated) {
         static CFAbsoluteTime s_nextGNamesRetry = 0;
@@ -3066,14 +3081,27 @@ static void ds_pubg_tick_impl(void) {
 
         ds_pubg_reset_match_caches();
         g_dspubgCachedWorld = 0;
+        s_camFailSince = 0;
         if (!g_dspubgEngineRva) {
             g_dspubgWorldRva = 0;
+        }
+        // Periodically flush Lobby shmem mappings and re-verify Engine/World
+        // so entering a match immediately sees the newly-mapped Match UWorld.
+        if (now >= s_lobbyRefreshAt) {
+            s_lobbyRefreshAt = now + 3.0;
+            ds_debug_shmem_flush_ex(NO);
+            ds_debug_vm_regions_request_async(g_dspubgVmMap, (pid_t)g_dspubgPid);
+            g_dspubgEngineRva = 0;
+            g_dspubgWorldRva = 0;
+            s_lastTickWorld = 0;
+            g_dspubgNextScan = 0;
         }
         g_dspubgLastActorsCount = 0;
         g_dspubgLastEnemyCount = 0;
         g_dspubgLastBotCount = 0;
         return;
     }
+    s_lobbyRefreshAt = 0;
     g_dspubgActiveMatch.store(true, std::memory_order_release);
 
     uint64_t cameraManager = playerController ? ds_pubg_read_ptr(playerController + kDSPUBGPlayerControllerCameraMgrOffset) : 0;
@@ -3165,6 +3193,21 @@ static void ds_pubg_tick_impl(void) {
     g_dspubgDbgCamX = camLoc.X;
     g_dspubgDbgCamY = camLoc.Y;
     (void)camAspect;
+
+    if (!camOk) {
+        if (s_camFailSince <= 0.0) {
+            s_camFailSince = now;
+        } else if (now - s_camFailSince >= 2.0) {
+            s_camFailSince = now;
+            ds_debug_shmem_flush_ex(NO);
+            ds_debug_vm_regions_request_async(g_dspubgVmMap, (pid_t)g_dspubgPid);
+            g_dspubgCachedCameraMgr = 0;
+            g_dspubgCachedCameraPovOff = 0;
+            g_dspubgRootCalibrated = false;
+        }
+    } else {
+        s_camFailSince = 0.0;
+    }
 
     // Auto-calibrate RootComponent & RelativeLocation offsets against camLoc using localPawn
     if (camOk && localPawn && ds_pubg_valid(localPawn) && !g_dspubgRootCalibrated) {
