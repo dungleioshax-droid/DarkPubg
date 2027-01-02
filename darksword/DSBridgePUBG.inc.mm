@@ -2450,37 +2450,80 @@ static bool ds_pubg_find_level_actors(uint64_t lvl, uint64_t *outData, uint32_t 
     if (!lvl || !ds_pubg_valid(lvl)) return false;
 
     if (g_dspubgLevelActorsOff) {
-        if (ds_pubg_actor_array_plausible(lvl + g_dspubgLevelActorsOff, outData, outCount)) return true;
+        if (g_dspubgLevelActorsOff == 0xE028ULL) {
+            uint64_t cluster = ds_pubg_read_ptr(lvl + 0xE0ULL);
+            if (cluster && ds_pubg_valid(cluster) &&
+                ds_pubg_actor_array_plausible(cluster + 0x28ULL, outData, outCount)) {
+                return true;
+            }
+        } else if (ds_pubg_actor_array_plausible(lvl + g_dspubgLevelActorsOff, outData, outCount)) {
+            return true;
+        }
         g_dspubgLevelActorsOff = 0;
     }
-
-    const uint64_t kScanBase = 0x28ULL;
-    const uint64_t kScanSize = 0x1FD8ULL;
-    static uint8_t body[kScanSize];
-    if (!ds_pubg_read(lvl + kScanBase, body, sizeof(body))) return false;
 
     uint64_t bestOff = 0;
     uint64_t bestData = 0;
     uint32_t bestCount = 0;
     int bestScore = 0;
-    for (uint64_t off = 0; off + 0x10 <= sizeof(body); off += 0x8) {
-        uint64_t data = 0;
-        uint32_t count = 0;
-        memcpy(&data, body + off, sizeof(data));
-        memcpy(&count, body + off + 8, sizeof(count));
-        data &= 0x0000FFFFFFFFFFFFULL;
-        if (!data || !ds_pubg_valid(data)) continue;
-        if (count < 2 || count > 20000) continue;
 
-        uint64_t arrAddr = lvl + kScanBase + off;
-        int score = ds_pubg_actor_array_score(arrAddr, data, count);
-        if (score > 0 && (count > bestCount || (count == bestCount && score > bestScore))) {
-            bestScore = score;
-            bestCount = count;
-            bestData = data;
-            bestOff = kScanBase + off;
+    // 1. Check standard UE4 / PUBG Mobile ULevel::Actors offsets first
+    static const uint64_t kKnownActorOffsets[] = {
+        0xA0ULL, 0x98ULL, 0xA8ULL, 0xB0ULL, 0x88ULL, 0x90ULL, 0xB8ULL, 0xC8ULL
+    };
+    for (uint64_t kOff : kKnownActorOffsets) {
+        uint64_t d = 0;
+        uint32_t c = 0;
+        int sc = ds_pubg_actor_array_score(lvl + kOff, d, c);
+        if (sc > 0 && (c > bestCount || (c == bestCount && sc > bestScore))) {
+            bestScore = sc;
+            bestCount = c;
+            bestData = d;
+            bestOff = kOff;
         }
     }
+
+    // Also check ULevel::ActorCluster (lvl + 0xE0 -> cluster + 0x28)
+    uint64_t cluster = ds_pubg_read_ptr(lvl + 0xE0ULL);
+    if (cluster && ds_pubg_valid(cluster)) {
+        uint64_t d = 0;
+        uint32_t c = 0;
+        int sc = ds_pubg_actor_array_score(cluster + 0x28ULL, d, c);
+        if (sc > 0 && (c > bestCount || (c == bestCount && sc > bestScore))) {
+            bestScore = sc;
+            bestCount = c;
+            bestData = d;
+            bestOff = 0xE028ULL;
+        }
+    }
+
+    // 2. Bounded scan inside ULevel header (0x28..0x240 only; never stray into 0x1760+)
+    if (!bestOff || bestCount < 16) {
+        const uint64_t kScanBase = 0x28ULL;
+        const uint64_t kScanSize = 0x218ULL;
+        uint8_t body[kScanSize];
+        if (ds_pubg_read(lvl + kScanBase, body, sizeof(body))) {
+            for (uint64_t off = 0; off + 0x10 <= sizeof(body); off += 0x8) {
+                uint64_t data = 0;
+                uint32_t count = 0;
+                memcpy(&data, body + off, sizeof(data));
+                memcpy(&count, body + off + 8, sizeof(count));
+                data &= 0x0000FFFFFFFFFFFFULL;
+                if (!data || !ds_pubg_valid(data)) continue;
+                if (count < 2 || count > 20000) continue;
+
+                uint64_t arrAddr = lvl + kScanBase + off;
+                int score = ds_pubg_actor_array_score(arrAddr, data, count);
+                if (score > 0 && (count > bestCount || (count == bestCount && score > bestScore))) {
+                    bestScore = score;
+                    bestCount = count;
+                    bestData = data;
+                    bestOff = kScanBase + off;
+                }
+            }
+        }
+    }
+
     if (!bestOff) return false;
     g_dspubgLevelActorsOff = bestOff;
     if (outData) *outData = bestData;
@@ -3119,6 +3162,16 @@ static void ds_pubg_tick_impl(void) {
             for (uint64_t rcOff = 0x130ULL; rcOff <= 0x260ULL && !g_dspubgRootCalibrated; rcOff += 0x8ULL) {
                 uint64_t rc = ds_pubg_read_ptr(localPawn + rcOff);
                 if (!rc || !ds_pubg_valid(rc)) continue;
+                uint64_t rcCls = ds_pubg_read_ptr(rc + 0x10ULL);
+                if (!rcCls || !ds_pubg_valid(rcCls)) continue;
+                char rcName[64] = {0};
+                if (ds_pubg_get_actor_name(rc, rcName, sizeof(rcName)) && rcName[0] != '\0') {
+                    if (!strcasestr(rcName, "Capsule") && !strcasestr(rcName, "Collision") &&
+                        !strcasestr(rcName, "Root") && !strcasestr(rcName, "Scene") &&
+                        !strcasestr(rcName, "Component")) {
+                        continue;
+                    }
+                }
                 uint8_t rcBuf[0x180];
                 if (!ds_pubg_read(rc + 0x100ULL, rcBuf, sizeof(rcBuf))) continue;
                 for (uint64_t rl = 0; rl + 12 <= sizeof(rcBuf); rl += 4) {
@@ -4495,7 +4548,13 @@ static void ds_pubg_tick_impl(void) {
         } else if (g_dspubgLevelActorsOff) {
             uint64_t owning = ds_pubg_read_ptr(lvl + 0xC0ULL);
             if (owning && ds_pubg_valid(owning) && owning != world) return;
-            if (!ds_pubg_actors_array_at(lvl + g_dspubgLevelActorsOff, &actorsData, &actorsCount) ||
+            uint64_t arrAddr = lvl + g_dspubgLevelActorsOff;
+            if (g_dspubgLevelActorsOff == 0xE028ULL) {
+                uint64_t cluster = ds_pubg_read_ptr(lvl + 0xE0ULL);
+                if (!cluster || !ds_pubg_valid(cluster)) return;
+                arrAddr = cluster + 0x28ULL;
+            }
+            if (!ds_pubg_actors_array_at(arrAddr, &actorsData, &actorsCount) ||
                 actorsCount == 0 || actorsCount > 8192) {
                 return;
             }
