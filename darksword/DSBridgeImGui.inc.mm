@@ -9,6 +9,7 @@
 #include <float.h>
 #include <algorithm>
 #include "imgui.h"
+#include "Roboto_Bold.h"
 
 #pragma mark - Persistent PUBG Defaults Loader
 
@@ -235,25 +236,30 @@ struct DSImGuiSoftCanvas {
         ds_imgui_apply_zenin_style(ImGui::GetStyle());
 
         ImFontConfig cfg;
+        cfg.FontDataOwnedByAtlas = false;
         cfg.OversampleH = 2;
         cfg.OversampleV = 2;
         cfg.PixelSnapH = true;
-        cfg.RasterizerMultiply = 1.15f;
+        cfg.RasterizerMultiply = 1.05f;
 
         float nativePx = fontSizePx * scale;
-        static const char *const kSystemFonts[] = {
-            "/System/Library/Fonts/CoreUI/SFUI.ttf",
-            "/System/Library/Fonts/Core/SFUI.ttf",
-            "/System/Library/Fonts/Core/HelveticaNeue.ttc",
-            "/System/Library/Fonts/Core/Arial.ttf",
-            "/System/Library/Fonts/Core/PingFang.ttc",
-        };
-        ImFont *loadedFont = nullptr;
-        for (size_t i = 0; i < sizeof(kSystemFonts) / sizeof(kSystemFonts[0]); i++) {
-            if (access(kSystemFonts[i], R_OK) == 0) {
-                loadedFont = io.Fonts->AddFontFromFileTTF(
-                    kSystemFonts[i], nativePx, &cfg, io.Fonts->GetGlyphRangesVietnamese());
-                if (loadedFont) break;
+        ImFont *loadedFont = io.Fonts->AddFontFromMemoryTTF(
+            (void *)roboto_data, (int)roboto_size, nativePx, &cfg,
+            io.Fonts->GetGlyphRangesVietnamese());
+        if (!loadedFont) {
+            static const char *const kSystemFonts[] = {
+                "/System/Library/Fonts/CoreUI/SFUI.ttf",
+                "/System/Library/Fonts/Core/SFUI.ttf",
+                "/System/Library/Fonts/Core/HelveticaNeue.ttc",
+                "/System/Library/Fonts/Core/Arial.ttf",
+                "/System/Library/Fonts/Core/PingFang.ttc",
+            };
+            for (size_t i = 0; i < sizeof(kSystemFonts) / sizeof(kSystemFonts[0]); i++) {
+                if (access(kSystemFonts[i], R_OK) == 0) {
+                    loadedFont = io.Fonts->AddFontFromFileTTF(
+                        kSystemFonts[i], nativePx, &cfg, io.Fonts->GetGlyphRangesVietnamese());
+                    if (loadedFont) break;
+                }
             }
         }
         if (!loadedFont) {
@@ -1210,7 +1216,7 @@ static const CGFloat kDSPillH = 30.0;
         _pillOrigin = CGPointMake(14.0, 52.0);
         _pillOriginSet = YES;
         ds_imgui_load_pubg_defaults_once();
-        _imgui.init(2.0f, 12.0f);
+        _imgui.init(2.0f, 13.5f);
         [self renderMenuNow];
     }
     return self;
@@ -1359,7 +1365,7 @@ static const CGFloat kDSPillH = 30.0;
     if (self.hidden) return;
     CGSize bsz = self.bounds.size;
     if (bsz.width < 4.0 || bsz.height < 4.0) return;
-    if (!_imgui.ctx && !_imgui.init(2.0f, 12.0f)) return;
+    if (!_imgui.ctx && !_imgui.init(2.0f, 13.5f)) return;
 
     _imgui.beginFrame((float)bsz.width, (float)bsz.height);
 
