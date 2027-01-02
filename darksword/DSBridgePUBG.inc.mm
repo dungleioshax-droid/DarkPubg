@@ -69,6 +69,13 @@ static int g_dspubgLastActorsCount = 0;
 static int g_dspubgLastEnemyCount = 0;
 static int g_dspubgLastBotCount = 0;
 static uint32_t g_dspubgLastBoneOff = 0;
+static uint64_t g_dspubgCachedCameraMgr = 0;
+static uint64_t g_dspubgCachedCameraPovOff = 0;
+static int g_dspubgDbgPC = 0;
+static int g_dspubgDbgLP = 0;
+static int g_dspubgDbgCam = 0;
+static float g_dspubgDbgCamX = 0.0f;
+static float g_dspubgDbgCamY = 0.0f;
 
 static os_unfair_lock g_dspubgSnapshotLock = OS_UNFAIR_LOCK_INIT;
 static DSPUBGProjectedPlayer g_dspubgPlayers[kDSPUBGMaxPlayers] = {};
@@ -2194,13 +2201,15 @@ static void ds_pubg_copy_debug_status(char *outBuf, size_t outCap) {
     tBot = g_dspubgTotalBots;
     os_unfair_lock_unlock(&g_dspubgSnapshotLock);
     snprintf(outBuf, outCap,
-             "PID:%u B:%d W:%d GN:%d M:%d Act:%d P:%d(%d/%d) It:%d",
+             "PID:%u M:%d Act:%d PC:%d LP:%d Cam:%d(%.0f,%.0f) P:%d(%d/%d) It:%d",
              (unsigned)g_dspubgPid,
-             g_dspubgBase ? 1 : 0,
-             g_dspubgCachedWorld ? 1 : 0,
-             (g_dspubgGNames && g_dspubgNamesCalibrated) ? 1 : 0,
              g_dspubgActiveMatch.load(std::memory_order_acquire) ? 1 : 0,
              g_dspubgLastActorsCount,
+             g_dspubgDbgPC,
+             g_dspubgDbgLP,
+             g_dspubgDbgCam,
+             g_dspubgDbgCamX * 0.01f,
+             g_dspubgDbgCamY * 0.01f,
              pCnt, tEn, tBot, iCnt);
 }
 
@@ -2265,6 +2274,8 @@ static void ds_pubg_reset_match_caches(void) {
     s_lastMatchNamesCalibrated = false;
     g_dspubgWorldLevelsOff = 0;
     g_dspubgLevelActorsOff = 0;
+    g_dspubgCachedCameraMgr = 0;
+    g_dspubgCachedCameraPovOff = 0;
     s_cachedWorldLevelCount = 0;
     s_sublevelCursor = 1;
     ds_pubg_smart_reset();
@@ -2995,50 +3006,94 @@ static void ds_pubg_tick_impl(void) {
     g_dspubgActiveMatch.store(true, std::memory_order_release);
 
     uint64_t cameraManager = playerController ? ds_pubg_read_ptr(playerController + kDSPUBGPlayerControllerCameraMgrOffset) : 0;
+    if (!cameraManager && g_dspubgCachedCameraMgr && ds_pubg_valid(g_dspubgCachedCameraMgr)) {
+        cameraManager = g_dspubgCachedCameraMgr;
+    }
 
     DSPUBGVector camLoc = {};
     DSPUBGRotator camRot = {};
     float camFOV = 90.0f;
     float camAspect = 0.0f;
 
+    auto readCamAtPov = [&](uint64_t cm, uint64_t povOff, DSPUBGVector &outL, DSPUBGRotator &outR, float &outF) -> bool {
+        uint8_t buf[0x28];
+        if (!ds_pubg_read(cm + povOff, buf, sizeof(buf))) return false;
+        DSPUBGVector l = {};
+        DSPUBGRotator r = {};
+        float f = 0.0f;
+        memcpy(&l, buf + kDSPUBGPOVLocationOffset, sizeof(l));
+        memcpy(&r, buf + kDSPUBGPOVRotationOffset, sizeof(r));
+        memcpy(&f, buf + kDSPUBGPOVFOVOffset, sizeof(f));
+        if (!isfinite(l.X) || !isfinite(l.Y) || !isfinite(l.Z) ||
+            (fabsf(l.X) <= 1.0f && fabsf(l.Y) <= 1.0f) ||
+            fabsf(l.X) > 2000000.0f || fabsf(l.Y) > 2000000.0f ||
+            !isfinite(r.Pitch) || !isfinite(r.Yaw) ||
+            fabsf(r.Pitch) > 95.0f || fabsf(r.Yaw) > 365.0f ||
+            !isfinite(f) || f < 20.0f || f > 160.0f) {
+            return false;
+        }
+        outL = l; outR = r; outF = f;
+        return true;
+    };
+
+    bool camOk = false;
     if (cameraManager) {
-        if (!ds_pubg_read_cache_pov(cameraManager, camLoc, camRot, camFOV)) {
-            uint64_t pov = cameraManager + kDSPUBGCameraViewTargetOffset + kDSPUBGViewTargetPOVOffset;
-            ds_pubg_read(pov + kDSPUBGPOVLocationOffset, &camLoc, sizeof(camLoc));
-            ds_pubg_read(pov + kDSPUBGPOVRotationOffset, &camRot, sizeof(camRot));
-            ds_pubg_read(pov + kDSPUBGPOVFOVOffset, &camFOV, sizeof(camFOV));
-            ds_pubg_read(pov + kDSPUBGPOVAspectOffset, &camAspect, sizeof(camAspect));
+        if (g_dspubgCachedCameraPovOff && readCamAtPov(cameraManager, g_dspubgCachedCameraPovOff, camLoc, camRot, camFOV)) {
+            camOk = true;
+        } else if (ds_pubg_read_cache_pov(cameraManager, camLoc, camRot, camFOV)) {
+            g_dspubgCachedCameraPovOff = 0x530ULL;
+            camOk = true;
+        } else if (readCamAtPov(cameraManager, kDSPUBGCameraViewTargetOffset + kDSPUBGViewTargetPOVOffset, camLoc, camRot, camFOV)) {
+            g_dspubgCachedCameraPovOff = kDSPUBGCameraViewTargetOffset + kDSPUBGViewTargetPOVOffset;
+            camOk = true;
         }
     }
 
     uint64_t level = ds_pubg_read_ptr(world + kDSPUBGWorldPersistentLevelOffset);
-    if ((!cameraManager || (fabsf(camLoc.X) < 1.0f && fabsf(camLoc.Y) < 1.0f && fabsf(camLoc.Z) < 1.0f)) && level) {
-        uint64_t cluster = ds_pubg_read_ptr(level + 0xE0ULL);
-        uint64_t aData = cluster ? ds_pubg_read_ptr(cluster + 0x28ULL) : ds_pubg_read_ptr(level + 0x98ULL);
-        uint32_t aCount = cluster ? ds_pubg_read_u32(cluster + 0x30ULL) : ds_pubg_read_u32(level + 0xA0ULL);
+    if (!camOk && level) {
+        uint64_t aData = 0;
+        uint32_t aCount = 0;
+        if (!ds_pubg_find_level_actors(level, &aData, &aCount)) {
+            uint64_t cluster = ds_pubg_read_ptr(level + 0xE0ULL);
+            aData = cluster ? ds_pubg_read_ptr(cluster + 0x28ULL) : ds_pubg_read_ptr(level + 0x98ULL);
+            aCount = cluster ? ds_pubg_read_u32(cluster + 0x30ULL) : ds_pubg_read_u32(level + 0xA0ULL);
+        }
         if (aData && aCount > 0) {
-            if (aCount > 512) aCount = 512;
+            if (aCount > 4096) aCount = 4096;
             std::vector<uint64_t> act(aCount, 0);
             if (ds_pubg_read(aData, act.data(), aCount * sizeof(uint64_t))) {
-                for (uint32_t i = 0; i < aCount; i++) {
+                for (uint32_t i = 0; i < aCount && !camOk; i++) {
                     uint64_t a = act[i];
                     if (!a || !ds_pubg_valid(a)) continue;
-                    float testFov = ds_pubg_read_f32(a + 0x530ULL + 0x24ULL);
-                    if (testFov >= 50.0f && testFov <= 120.0f) {
-                        DSPUBGVector testLoc = {};
-                        ds_pubg_read(a + 0x530ULL, &testLoc, sizeof(testLoc));
-                        if (fabsf(testLoc.X) > 10.0f || fabsf(testLoc.Y) > 10.0f) {
-                            cameraManager = a;
-                            camLoc = testLoc;
-                            ds_pubg_read(a + 0x530ULL + 0x18ULL, &camRot, sizeof(camRot));
-                            camFOV = testFov;
-                            break;
+                    char aName[64] = {0};
+                    bool isCamNamed = ds_pubg_get_actor_name(a, aName, sizeof(aName)) &&
+                                      (strcasestr(aName, "CameraManager") != NULL);
+                    if (isCamNamed) {
+                        if (readCamAtPov(a, 0x530ULL, camLoc, camRot, camFOV)) {
+                            cameraManager = a; g_dspubgCachedCameraMgr = a; g_dspubgCachedCameraPovOff = 0x530ULL; camOk = true;
+                        } else if (readCamAtPov(a, kDSPUBGCameraViewTargetOffset + kDSPUBGViewTargetPOVOffset, camLoc, camRot, camFOV)) {
+                            cameraManager = a; g_dspubgCachedCameraMgr = a; g_dspubgCachedCameraPovOff = kDSPUBGCameraViewTargetOffset + kDSPUBGViewTargetPOVOffset; camOk = true;
+                        } else {
+                            // Dynamic POV probe on confirmed PlayerCameraManager
+                            for (uint64_t off = 0x400ULL; off <= 0x1300ULL; off += 0x8ULL) {
+                                if (readCamAtPov(a, off, camLoc, camRot, camFOV)) {
+                                    cameraManager = a; g_dspubgCachedCameraMgr = a; g_dspubgCachedCameraPovOff = off; camOk = true;
+                                    break;
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
+
+    g_dspubgDbgPC = (playerController && ds_pubg_valid(playerController)) ? 1 : 0;
+    g_dspubgDbgLP = (localPawn && ds_pubg_valid(localPawn)) ? 1 : 0;
+    g_dspubgDbgCam = camOk ? 1 : 0;
+    g_dspubgDbgCamX = camLoc.X;
+    g_dspubgDbgCamY = camLoc.Y;
+    (void)camAspect;
 
     if (camFOV < 10.0f || camFOV > 170.0f) camFOV = 90.0f;
 
@@ -4530,7 +4585,10 @@ static void ds_pubg_tick_impl(void) {
         DSPUBGVector freshLoc = {};
         DSPUBGRotator freshRot = {};
         float freshFOV = 0.0f;
-        if (ds_pubg_read_cache_pov(cameraManager, freshLoc, freshRot, freshFOV)) {
+        bool freshOk = g_dspubgCachedCameraPovOff
+            ? readCamAtPov(cameraManager, g_dspubgCachedCameraPovOff, freshLoc, freshRot, freshFOV)
+            : ds_pubg_read_cache_pov(cameraManager, freshLoc, freshRot, freshFOV);
+        if (freshOk) {
             DSPUBGCamBasis freshBasis = {};
             if (ds_pubg_cam_basis_build(freshLoc, freshRot, freshFOV, screenW, screenH, freshBasis)) {
                 basis = freshBasis;
