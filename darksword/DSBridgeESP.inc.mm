@@ -534,6 +534,9 @@ static BOOL g_hostedMenuExpanded = NO;
 static int g_hostedMenuLastOrientation = 0;
 static CFAbsoluteTime g_hostedMenuLastSetupTryAt = 0;
 static CFAbsoluteTime g_hostedMenuLastRegisterTryAt = 0;
+static int g_pubgRenderFpsMode = 1; // 0 = 30 FPS, 1 = 60 FPS (default), 2 = Unlimited
+
+static void ds_hosted_apply_render_fps_mode(int mode);
 
 #include "DSBridgeImGui.inc.mm"
 
@@ -901,15 +904,36 @@ static void ds_hosted_configure_display_link(CADisplayLink *displayLink) {
     if (!displayLink) return;
     NSInteger maximum = MAX((NSInteger)UIScreen.mainScreen.maximumFramesPerSecond,
                             (NSInteger)60);
-    // Cap ESP compositor updates to 60 Hz so ProMotion devices do not burn
-    // double CPU/backboardd bandwidth and get throttled/killed in background.
     NSInteger targetFPS = MIN(maximum, (NSInteger)60);
+    if (g_pubgRenderFpsMode == 0) {
+        targetFPS = 30;
+    } else if (g_pubgRenderFpsMode == 2) {
+        targetFPS = maximum;
+    }
     g_hostedMaximumFrameRate.store((uint32_t)targetFPS,
                                    std::memory_order_release);
     displayLink.preferredFramesPerSecond = targetFPS;
     if (@available(iOS 15.0, *)) {
+        float minFps = (float)MIN(targetFPS, (NSInteger)60);
         displayLink.preferredFrameRateRange =
-            CAFrameRateRangeMake(60.0, (float)targetFPS, (float)targetFPS);
+            CAFrameRateRangeMake(minFps, (float)targetFPS, (float)targetFPS);
+    }
+}
+
+static void ds_hosted_apply_render_fps_mode(int mode) {
+    if (mode < 0) mode = 0;
+    if (mode > 2) mode = 2;
+    g_pubgRenderFpsMode = mode;
+    [NSUserDefaults.standardUserDefaults setInteger:mode forKey:@"pubg_render_fps"];
+    void (^applyBlock)(void) = ^{
+        if (g_hostedDisplayLink) {
+            ds_hosted_configure_display_link(g_hostedDisplayLink);
+        }
+    };
+    if (NSThread.isMainThread) {
+        applyBlock();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), applyBlock);
     }
 }
 

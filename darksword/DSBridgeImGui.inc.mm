@@ -12,8 +12,9 @@
 
 #pragma mark - Persistent PUBG Defaults Loader
 
-static int g_pubgEspHealthStyle = 0;    // 0 = Vertical bar (left of enemy), 1 = Text ("HP: 100" below name)
-static int g_pubgEspSkelColorMode = 1;  // 0 = By team color, 1 = Solid white (default)
+static int g_pubgEspHealthStyle = 0;    // 0 = Zenin overhead bar (default), 1 = Vertical bar, 2 = Text ("HP: 100")
+static int g_pubgEspSkelColorMode = 0;  // 0 = Zenin green (default), 1 = By team color, 2 = Solid white
+static float g_pubgMenuFontScale = 1.0f;
 
 static void ds_imgui_load_pubg_defaults_once(void) {
     static dispatch_once_t s_once;
@@ -60,6 +61,17 @@ static void ds_imgui_load_pubg_defaults_once(void) {
             if (g_pubgEspThickness < 0.8f) g_pubgEspThickness = 0.8f;
             if (g_pubgEspThickness > 3.5f) g_pubgEspThickness = 3.5f;
         }
+        if ([defaults objectForKey:@"pubg_menu_scale"] != nil) {
+            g_pubgMenuFontScale = [defaults floatForKey:@"pubg_menu_scale"];
+            if (g_pubgMenuFontScale < 0.85f) g_pubgMenuFontScale = 0.85f;
+            if (g_pubgMenuFontScale > 1.35f) g_pubgMenuFontScale = 1.35f;
+        }
+        if ([defaults objectForKey:@"pubg_render_fps"] != nil) {
+            int fpsMode = (int)[defaults integerForKey:@"pubg_render_fps"];
+            if (fpsMode < 0) fpsMode = 0;
+            if (fpsMode > 2) fpsMode = 2;
+            g_pubgRenderFpsMode = fpsMode;
+        }
     });
 }
 
@@ -93,7 +105,9 @@ static void ds_imgui_reset_all_pubg_settings(void) {
     g_pubgItemMaxDistance = 150.0f;
     g_pubgEspThickness = 1.5f;
     g_pubgEspHealthStyle = 0;
-    g_pubgEspSkelColorMode = 1;
+    g_pubgEspSkelColorMode = 0;
+    g_pubgMenuFontScale = 1.0f;
+    ds_hosted_apply_render_fps_mode(1);
 
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
     [d setBool:YES forKey:@"pubg_box"];
@@ -124,59 +138,65 @@ static void ds_imgui_reset_all_pubg_settings(void) {
     [d setFloat:g_dspubgMaxDistance forKey:@"pubg_zoom_dist"];
     [d setFloat:g_pubgItemMaxDistance forKey:@"pubg_item_dist"];
     [d setFloat:g_pubgEspThickness forKey:@"pubg_thickness"];
+    [d setFloat:g_pubgMenuFontScale forKey:@"pubg_menu_scale"];
+    [d setInteger:g_pubgEspHealthStyle forKey:@"pubg_health_style"];
+    [d setInteger:g_pubgEspSkelColorMode forKey:@"pubg_skel_color_mode"];
 }
 
 #pragma mark - Background-Safe Software Rasterizer (DSImGuiSoftCanvas)
 
-static void ds_imgui_apply_dark_style(ImGuiStyle &s) {
-    ImGui::StyleColorsDark(&s);
-    s.WindowRounding = 5.0f;
-    s.ChildRounding = 3.0f;
-    s.FrameRounding = 0.0f;
-    s.GrabRounding = 0.0f;
-    s.PopupRounding = 3.0f;
-    s.ScrollbarRounding = 3.0f;
-    s.TabRounding = 2.0f;
+static void ds_imgui_apply_zenin_style(ImGuiStyle &s) {
+    ImGui::StyleColorsLight(&s);
+    s.WindowRounding = 10.0f;
+    s.ChildRounding = 8.0f;
+    s.FrameRounding = 8.0f;
+    s.GrabRounding = 8.0f;
+    s.PopupRounding = 8.0f;
+    s.ScrollbarRounding = 8.0f;
+    s.TabRounding = 6.0f;
     s.WindowBorderSize = 1.0f;
-    s.ChildBorderSize = 1.0f;
-    s.FrameBorderSize = 0.0f;
+    s.ChildBorderSize = 0.0f;
+    s.FrameBorderSize = 1.0f;
     s.WindowTitleAlign = ImVec2(0.5f, 0.5f);
-    s.WindowPadding = ImVec2(7.0f, 6.0f);
-    s.FramePadding = ImVec2(6.0f, 4.0f);
-    s.ItemSpacing = ImVec2(6.0f, 5.0f);
-    s.TouchExtraPadding = ImVec2(2.0f, 2.0f);
-    s.ScrollbarSize = 8.0f;
-    s.GrabMinSize = 8.0f;
+    s.WindowPadding = ImVec2(10.0f, 8.0f);
+    s.FramePadding = ImVec2(6.0f, 5.0f);
+    s.ItemSpacing = ImVec2(8.0f, 6.0f);
+    s.TouchExtraPadding = ImVec2(3.0f, 3.0f);
+    s.ScrollbarSize = 10.0f;
+    s.GrabMinSize = 14.0f;
 
     ImVec4 *c = s.Colors;
-    c[ImGuiCol_WindowBg]         = ImVec4(0.08f, 0.08f, 0.08f, 0.88f);
-    c[ImGuiCol_ChildBg]          = ImVec4(0.05f, 0.05f, 0.05f, 0.50f);
-    c[ImGuiCol_PopupBg]          = ImVec4(0.11f, 0.11f, 0.11f, 0.95f);
-    c[ImGuiCol_Border]           = ImVec4(0.32f, 0.32f, 0.32f, 0.85f);
-    c[ImGuiCol_BorderShadow]     = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
-    c[ImGuiCol_TitleBg]          = ImVec4(0.19f, 0.19f, 0.19f, 0.96f);
-    c[ImGuiCol_TitleBgActive]    = ImVec4(0.19f, 0.19f, 0.19f, 0.98f);
-    c[ImGuiCol_TitleBgCollapsed] = ImVec4(0.15f, 0.15f, 0.15f, 0.90f);
-    c[ImGuiCol_FrameBg]          = ImVec4(0.25f, 0.25f, 0.25f, 0.95f);
-    c[ImGuiCol_FrameBgHovered]   = ImVec4(0.31f, 0.31f, 0.31f, 0.98f);
-    c[ImGuiCol_FrameBgActive]    = ImVec4(0.36f, 0.36f, 0.36f, 1.00f);
-    c[ImGuiCol_CheckMark]        = ImVec4(1.00f, 1.00f, 1.00f, 1.00f);
-    c[ImGuiCol_SliderGrab]       = ImVec4(0.22f, 0.50f, 0.95f, 1.00f);
-    c[ImGuiCol_SliderGrabActive] = ImVec4(0.30f, 0.58f, 1.00f, 1.00f);
-    c[ImGuiCol_Button]           = ImVec4(0.25f, 0.25f, 0.25f, 0.96f);
-    c[ImGuiCol_ButtonHovered]    = ImVec4(0.33f, 0.33f, 0.33f, 0.98f);
-    c[ImGuiCol_ButtonActive]     = ImVec4(0.42f, 0.42f, 0.42f, 1.00f);
-    c[ImGuiCol_Tab]              = ImVec4(0.17f, 0.17f, 0.17f, 0.95f);
-    c[ImGuiCol_TabHovered]       = ImVec4(0.35f, 0.35f, 0.35f, 0.98f);
-    c[ImGuiCol_TabSelected]      = ImVec4(0.47f, 0.47f, 0.47f, 0.98f);
-    c[ImGuiCol_Header]           = ImVec4(0.28f, 0.28f, 0.28f, 0.92f);
-    c[ImGuiCol_HeaderHovered]    = ImVec4(0.36f, 0.36f, 0.36f, 0.96f);
-    c[ImGuiCol_HeaderActive]     = ImVec4(0.44f, 0.44f, 0.44f, 1.00f);
-    c[ImGuiCol_Separator]        = ImVec4(0.32f, 0.32f, 0.32f, 0.80f);
-    c[ImGuiCol_ScrollbarBg]      = ImVec4(0.08f, 0.08f, 0.08f, 0.55f);
-    c[ImGuiCol_ScrollbarGrab]    = ImVec4(0.35f, 0.35f, 0.35f, 0.92f);
-    c[ImGuiCol_Text]             = ImVec4(0.95f, 0.95f, 0.95f, 1.00f);
-    c[ImGuiCol_TextDisabled]     = ImVec4(0.55f, 0.55f, 0.55f, 1.00f);
+    c[ImGuiCol_Text]                 = ImVec4(0.00f, 0.00f, 0.00f, 1.00f);
+    c[ImGuiCol_TextDisabled]         = ImVec4(0.45f, 0.45f, 0.48f, 1.00f);
+    c[ImGuiCol_WindowBg]             = ImVec4(1.00f, 1.00f, 1.00f, 230.0f / 255.0f);
+    c[ImGuiCol_ChildBg]              = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
+    c[ImGuiCol_PopupBg]              = ImVec4(1.00f, 1.00f, 1.00f, 0.96f);
+    c[ImGuiCol_Border]               = ImVec4(0.78f, 0.80f, 0.84f, 0.65f);
+    c[ImGuiCol_BorderShadow]         = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
+    c[ImGuiCol_FrameBg]              = ImVec4(0.95f, 0.96f, 0.98f, 0.98f);
+    c[ImGuiCol_FrameBgHovered]       = ImVec4(0.90f, 0.95f, 1.00f, 0.98f);
+    c[ImGuiCol_FrameBgActive]        = ImVec4(186.0f / 255.0f, 229.0f / 255.0f, 255.0f / 255.0f, 0.80f);
+    c[ImGuiCol_TitleBg]              = ImVec4(1.00f, 1.00f, 1.00f, 0.90f);
+    c[ImGuiCol_TitleBgActive]        = ImVec4(1.00f, 1.00f, 1.00f, 0.92f);
+    c[ImGuiCol_TitleBgCollapsed]     = ImVec4(1.00f, 1.00f, 1.00f, 0.87f);
+    c[ImGuiCol_MenuBarBg]            = ImVec4(0.96f, 0.96f, 0.96f, 0.00f);
+    c[ImGuiCol_ScrollbarBg]          = ImVec4(250.0f / 255.0f, 250.0f / 255.0f, 250.0f / 255.0f, 130.0f / 255.0f);
+    c[ImGuiCol_ScrollbarGrab]        = ImVec4(124.0f / 255.0f, 124.0f / 255.0f, 124.0f / 255.0f, 0.35f);
+    c[ImGuiCol_ScrollbarGrabHovered] = ImVec4(124.0f / 255.0f, 124.0f / 255.0f, 124.0f / 255.0f, 0.50f);
+    c[ImGuiCol_ScrollbarGrabActive]  = ImVec4(124.0f / 255.0f, 124.0f / 255.0f, 124.0f / 255.0f, 0.65f);
+    c[ImGuiCol_CheckMark]            = ImVec4(59.0f / 255.0f, 147.0f / 255.0f, 252.0f / 255.0f, 1.00f);
+    c[ImGuiCol_SliderGrab]           = ImVec4(66.0f / 255.0f, 150.0f / 255.0f, 250.0f / 255.0f, 215.0f / 255.0f);
+    c[ImGuiCol_SliderGrabActive]     = ImVec4(50.0f / 255.0f, 135.0f / 255.0f, 245.0f / 255.0f, 1.00f);
+    c[ImGuiCol_Button]               = ImVec4(58.0f / 255.0f, 160.0f / 255.0f, 110.0f / 255.0f, 1.00f);
+    c[ImGuiCol_ButtonHovered]        = ImVec4(58.0f / 255.0f, 160.0f / 255.0f, 110.0f / 255.0f, 1.00f);
+    c[ImGuiCol_ButtonActive]         = ImVec4(70.0f / 255.0f, 195.0f / 255.0f, 132.0f / 255.0f, 1.00f);
+    c[ImGuiCol_Header]               = ImVec4(0.26f, 0.59f, 0.98f, 0.08f);
+    c[ImGuiCol_HeaderHovered]        = ImVec4(0.26f, 0.59f, 0.98f, 0.16f);
+    c[ImGuiCol_HeaderActive]         = ImVec4(0.00f, 150.0f / 255.0f, 1.00f, 94.0f / 255.0f);
+    c[ImGuiCol_Separator]            = ImVec4(0.43f, 0.43f, 0.50f, 0.45f);
+    c[ImGuiCol_SeparatorHovered]     = ImVec4(0.10f, 0.40f, 0.75f, 0.78f);
+    c[ImGuiCol_SeparatorActive]      = ImVec4(0.10f, 0.40f, 0.75f, 1.00f);
+    c[ImGuiCol_TextSelectedBg]       = ImVec4(0.26f, 0.59f, 0.98f, 0.35f);
 }
 
 struct DSImGuiSoftCanvas {
@@ -212,7 +232,7 @@ struct DSImGuiSoftCanvas {
         io.ConfigFlags |= ImGuiConfigFlags_IsTouchScreen;
         io.ConfigInputTrickleEventQueue = false;
 
-        ds_imgui_apply_dark_style(ImGui::GetStyle());
+        ds_imgui_apply_zenin_style(ImGui::GetStyle());
 
         ImFontConfig cfg;
         cfg.OversampleH = 2;
@@ -650,13 +670,13 @@ static inline void ds_imgui_text_centered(ImDrawList *dl, ImFont *font, float fo
 
 static void ds_imgui_draw_radar_arrow(ImDrawList *dl, ImFont *font,
                                       float cx, float cy, float dirX, float dirY,
-                                      float distanceMeters) {
+                                      float distanceMeters, bool isKnocked) {
     float angle = atan2f(dirY, dirX);
     float cosA = cosf(angle);
     float sinA = sinf(angle);
-    float R = 95.0f;
-    float arrowLen = 11.0f;
-    float halfBase = 6.5f;
+    float R = 98.0f;
+    float arrowLen = 13.0f;
+    float halfBase = 7.5f;
 
     float baseCX = cx + R * cosA;
     float baseCY = cy + R * sinA;
@@ -666,14 +686,65 @@ static void ds_imgui_draw_radar_arrow(ImDrawList *dl, ImFont *font,
     ImVec2 p1(baseCX + normX * halfBase, baseCY + normY * halfBase);
     ImVec2 p2(baseCX - normX * halfBase, baseCY - normY * halfBase);
 
-    const ImU32 red = IM_COL32(255, 46, 46, 242);
-    dl->AddTriangleFilled(tip, p1, p2, IM_COL32(255, 46, 46, 150));
-    dl->AddTriangle(tip, p1, p2, red, 1.3f);
+    // Zenin back-enemy triangle: gray when knocked, bright green when alive
+    const ImU32 fillCol = isKnocked ? IM_COL32(143, 143, 143, 215) : IM_COL32(0, 255, 0, 225);
+    const ImU32 edgeCol = IM_COL32(0, 0, 0, 200);
+    dl->AddTriangleFilled(tip, p1, p2, fillCol);
+    dl->AddTriangle(tip, p1, p2, edgeCol, 1.1f);
 
     char buf[24];
     snprintf(buf, sizeof(buf), "%.0fm", distanceMeters);
-    float textDist = R + arrowLen + 9.0f;
-    ds_imgui_text_centered(dl, font, 10.0f, cx + textDist * cosA, cy + textDist * sinA - 5.0f, red, buf);
+    float textDist = R + arrowLen + 10.0f;
+    ds_imgui_text_centered(dl, font, 10.0f, cx + textDist * cosA, cy + textDist * sinA - 5.0f, fillCol, buf);
+}
+
+static inline void ds_imgui_zenin_team_colors(int teamId, bool isKnocked,
+                                              ImU32 *outBadge, ImU32 *outBg) {
+    if (isKnocked) {
+        *outBadge = IM_COL32(175, 35, 35, 255);
+        *outBg    = IM_COL32(205, 55, 55, 165);
+        return;
+    }
+    static const ImU32 kBadge[7] = {
+        IM_COL32(200, 185, 40, 255),   // 1: Gold
+        IM_COL32(100, 150, 70, 255),   // 2: Olive Green
+        IM_COL32(60, 165, 105, 255),   // 3: Emerald
+        IM_COL32(75, 110, 150, 255),   // 4: Steel Blue
+        IM_COL32(80, 60, 140, 255),    // 5: Purple
+        IM_COL32(135, 60, 130, 255),   // 6: Magenta/Plum
+        IM_COL32(140, 70, 60, 255),    // 7: Crimson
+    };
+    static const ImU32 kBg[7] = {
+        IM_COL32(185, 180, 70, 155),
+        IM_COL32(100, 190, 80, 155),
+        IM_COL32(70, 160, 100, 155),
+        IM_COL32(150, 190, 225, 155),
+        IM_COL32(150, 100, 220, 155),
+        IM_COL32(150, 50, 160, 155),
+        IM_COL32(200, 80, 80, 155),
+    };
+    int idx = (teamId > 0 ? (teamId - 1) : 0) % 7;
+    if (idx < 0) idx += 7;
+    *outBadge = kBadge[idx];
+    *outBg = kBg[idx];
+}
+
+static void ds_imgui_draw_corner_box(ImDrawList *dl, float x, float y, float w, float h,
+                                     ImU32 col, float thick) {
+    float iw = w * 0.25f;
+    float ih = h * 0.22f;
+    // Top-left
+    dl->AddLine(ImVec2(x, y), ImVec2(x + iw, y), col, thick);
+    dl->AddLine(ImVec2(x, y), ImVec2(x, y + ih), col, thick);
+    // Top-right
+    dl->AddLine(ImVec2(x + w - iw, y), ImVec2(x + w, y), col, thick);
+    dl->AddLine(ImVec2(x + w, y), ImVec2(x + w, y + ih), col, thick);
+    // Bottom-left
+    dl->AddLine(ImVec2(x, y + h), ImVec2(x + iw, y + h), col, thick);
+    dl->AddLine(ImVec2(x, y + h - ih), ImVec2(x, y + h), col, thick);
+    // Bottom-right
+    dl->AddLine(ImVec2(x + w - iw, y + h), ImVec2(x + w, y + h), col, thick);
+    dl->AddLine(ImVec2(x + w, y + h - ih), ImVec2(x + w, y + h), col, thick);
 }
 
 static void ds_imgui_draw_minimap_radar(ImDrawList *dl, float width, float height,
@@ -708,22 +779,6 @@ static void ds_imgui_draw_minimap_radar(ImDrawList *dl, float width, float heigh
     }
 }
 
-static inline ImU32 ds_imgui_team_color(int teamId, bool isAI, bool isKnocked) {
-    if (isKnocked) return IM_COL32(255, 55, 55, 245);
-    if (isAI) return IM_COL32(255, 235, 60, 245);
-    static const ImU32 kPalette[] = {
-        IM_COL32(255, 230, 50, 245),   // Yellow
-        IM_COL32(60, 220, 255, 245),   // Cyan
-        IM_COL32(70, 255, 110, 245),   // Green
-        IM_COL32(255, 145, 50, 245),   // Orange
-        IM_COL32(255, 95, 210, 245),   // Magenta
-        IM_COL32(165, 130, 255, 245),  // Violet
-        IM_COL32(255, 255, 255, 245),  // White
-    };
-    int idx = (teamId > 0 ? teamId : 0) % (int)(sizeof(kPalette) / sizeof(kPalette[0]));
-    return kPalette[idx];
-}
-
 static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
                                    const DSPUBGProjectedPlayer *players, int count,
                                    int totalEnemies, int totalBots,
@@ -733,17 +788,15 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
     const float cx = width * 0.5f;
     const float cy = height * 0.5f;
     const float snapOriginX = cx;
-    const float snapOriginY = 0.0f;
+    const float snapOriginY = 38.0f;
     const float thick = g_pubgEspThickness;
 
-    const ImU32 colAlive    = IM_COL32(0, 255, 90, 245);
-    const ImU32 colKnocked  = IM_COL32(255, 50, 50, 245);
-    const ImU32 colSnap     = IM_COL32(255, 255, 255, 210);
-    const ImU32 colName     = IM_COL32(50, 195, 255, 255);
-    const ImU32 colHpGreen  = IM_COL32(0, 255, 70, 255);
-    const ImU32 colHpYellow = IM_COL32(255, 215, 40, 255);
-    const ImU32 colHpRed    = IM_COL32(255, 55, 55, 255);
-    const ImU32 colWhite    = IM_COL32(255, 255, 255, 255);
+    const ImU32 colZeninGreen = IM_COL32(0, 255, 0, 245);
+    const ImU32 colKnocked    = IM_COL32(255, 45, 45, 245);
+    const ImU32 colHpGreen    = IM_COL32(0, 255, 70, 255);
+    const ImU32 colHpYellow   = IM_COL32(255, 215, 40, 255);
+    const ImU32 colHpRed      = IM_COL32(255, 55, 55, 255);
+    const ImU32 colWhite      = IM_COL32(255, 255, 255, 255);
 
     const int drawCount = (count > 48) ? 48 : count;
     for (int i = 0; i < drawCount; i++) {
@@ -759,7 +812,7 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
                 float h = hypotf(dirX, dirY);
                 if (h < 0.001f) { dirX = 0.0f; dirY = 1.0f; }
                 else { dirX /= h; dirY /= h; }
-                ds_imgui_draw_radar_arrow(dl, font, cx, cy, dirX, dirY, p.distanceMeters);
+                ds_imgui_draw_radar_arrow(dl, font, cx, cy, dirX, dirY, p.distanceMeters, p.isKnocked);
             }
             continue;
         }
@@ -767,34 +820,47 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
         const float centerX = p.screenX + p.boxWidth * 0.5f;
         const float topY = p.screenY;
         const float bottomY = p.screenY + p.boxHeight;
-        const ImU32 boxCol = p.isKnocked ? colKnocked : colAlive;
+        const bool hasHead = (p.hasSkeleton && p.skeleton[0].valid &&
+                              isfinite(p.skeleton[0].x) && isfinite(p.skeleton[0].y));
+        const float headX = hasHead ? p.skeleton[0].x : centerX;
+        const float headY = hasHead ? fminf(p.skeleton[0].y, topY) : topY;
+        const ImU32 espCol = p.isKnocked ? colKnocked : colZeninGreen;
 
-        // 1. Snapline (VN Prime style: crisp white from top-center to head)
+        ImU32 teamBadgeCol = 0, teamBgCol = 0;
+        int tId = (p.teamId > 0 && p.teamId <= 999) ? p.teamId : (int)(p.playerKey % 89 + 10);
+        ds_imgui_zenin_team_colors(tId, p.isKnocked, &teamBadgeCol, &teamBgCol);
+
+        // Compute overhead banner vertical bounds (used by snapline & overhead info card)
+        const float triH = 5.5f;
+        const float bannerH = 16.0f;
+        const float bannerBotY = headY - 4.0f - triH;
+        const float bannerTopY = bannerBotY - bannerH;
+        const bool drawOverheadBanner = (g_pubgEspName || (g_pubgEspHealth && g_pubgEspHealthStyle == 0));
+
+        // 1. Snapline (Zenin style: from top-center below counter to overhead banner, white if knocked)
         if (g_pubgEspLine) {
-            float headTargetX = (p.hasSkeleton && p.skeleton[0].valid) ? p.skeleton[0].x : centerX;
-            float headTargetY = (p.hasSkeleton && p.skeleton[0].valid) ? p.skeleton[0].y : topY;
-            dl->AddLine(ImVec2(snapOriginX, snapOriginY), ImVec2(headTargetX, headTargetY),
-                        p.isKnocked ? colKnocked : colSnap, fminf(thick, 1.3f));
+            float targetY = drawOverheadBanner ? bannerTopY : headY;
+            ImU32 lineCol = p.isKnocked ? IM_COL32(255, 255, 255, 225) : IM_COL32(0, 255, 0, 220);
+            dl->AddLine(ImVec2(snapOriginX, snapOriginY), ImVec2(headX, targetY),
+                        lineCol, fminf(thick, 1.4f));
         }
 
-        // 2. 3D or 2D Box
+        // 2. Box (Zenin Box4Line 4-corner tactical brackets, or 3D box if projected)
         if (g_pubgEspBox) {
             if (p.has3DBox) {
                 ImVec2 c[8];
                 for (int k = 0; k < 8; k++) c[k] = ImVec2((float)p.boxCorners[k].x, (float)p.boxCorners[k].y);
                 for (int k = 0; k < 4; k++) {
-                    dl->AddLine(c[k], c[(k + 1) & 3], boxCol, thick);
-                    dl->AddLine(c[k + 4], c[((k + 1) & 3) + 4], boxCol, thick);
-                    dl->AddLine(c[k], c[k + 4], boxCol, thick);
+                    dl->AddLine(c[k], c[(k + 1) & 3], espCol, thick);
+                    dl->AddLine(c[k + 4], c[((k + 1) & 3) + 4], espCol, thick);
+                    dl->AddLine(c[k], c[k + 4], espCol, thick);
                 }
             } else {
-                dl->AddRect(ImVec2(p.screenX, p.screenY),
-                            ImVec2(p.screenX + p.boxWidth, p.screenY + p.boxHeight),
-                            boxCol, 0.0f, 0, thick);
+                ds_imgui_draw_corner_box(dl, p.screenX, p.screenY, p.boxWidth, p.boxHeight, espCol, thick);
             }
         }
 
-        // 3. Skeleton + Head Ring (color mode: By Team vs Solid White)
+        // 3. Skeleton + Head Ring (Zenin Green default, or By Team / Solid White)
         if (g_pubgEspSkeleton && p.hasSkeleton) {
             static const int bonePairs[][2] = {
                 {1, 2},
@@ -809,9 +875,12 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
                 return j.valid && isfinite(j.x) && isfinite(j.y) &&
                        fabsf(j.x) < 10000.0f && fabsf(j.y) < 10000.0f;
             };
-            const ImU32 sCol = (g_pubgEspSkelColorMode == 0)
-                ? ds_imgui_team_color(p.teamId, p.isAI, p.isKnocked)
-                : (p.isKnocked ? colKnocked : colWhite);
+            ImU32 sCol = espCol;
+            if (g_pubgEspSkelColorMode == 1) {
+                sCol = teamBadgeCol;
+            } else if (g_pubgEspSkelColorMode == 2) {
+                sCol = p.isKnocked ? colKnocked : colWhite;
+            }
             for (int b = 0; b < boneCount; b++) {
                 int u = bonePairs[b][0];
                 int v = bonePairs[b][1];
@@ -850,14 +919,15 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
             }
         }
 
-        // 4. Health Style 0: Vertical Bar on Left Side of Enemy (VN Prime Screenshot 2)
+        // 4. Health calculation
         bool showHp = (g_pubgEspHealth && p.healthMax > 0.0f && p.health >= 0.0f);
         float hpRatio = showHp ? (p.health / fmaxf(p.healthMax, 1.0f)) : 1.0f;
         if (hpRatio < 0.0f) hpRatio = 0.0f;
         if (hpRatio > 1.0f) hpRatio = 1.0f;
         ImU32 hpCol = p.isKnocked ? colHpRed : (hpRatio > 0.6f ? colHpGreen : (hpRatio > 0.3f ? colHpYellow : colHpRed));
 
-        if (showHp && g_pubgEspHealthStyle == 0) {
+        // Optional Health Style 1: Vertical Bar on Left Side of Enemy
+        if (showHp && g_pubgEspHealthStyle == 1) {
             const float barW = 2.6f;
             const float barTop = topY;
             const float barBot = bottomY;
@@ -873,43 +943,110 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
             }
         }
 
-        // 5. Below-Feet Info Stack (VN Prime style: Cyan Name -> Green "HP: xxx" -> White "12m")
-        float infoY = bottomY + 3.0f;
+        // 5. Zenin Overhead Info Card: [Solid Team Badge] [Translucent Team Bg + White Name + Dist] + Pointer Triangle + White Bottom HP Bar
         bool haveNick = (p.name[0] != '\0' && strncmp(p.name, "Unknown", 7) != 0);
         bool isBot = p.isAI || (haveNick && (strstr(p.name, "ModelTarget") != nullptr ||
                                              strstr(p.name, "Target") != nullptr ||
                                              strstr(p.name, "AI") != nullptr ||
                                              strstr(p.name, "Bot") != nullptr ||
                                              strstr(p.name, "bot") != nullptr));
-        if (g_pubgEspName) {
+
+        if (drawOverheadBanner) {
             char nameBuf[96] = {0};
             const char *baseName = isBot ? "Bot" : (haveNick ? p.name : (g_pubgLanguage == 1 ? "Enemy" : "Dich"));
-            int tId = (p.teamId > 0 && p.teamId <= 99) ? p.teamId : (int)(p.playerKey % 89 + 10);
-            if (!isBot && g_pubgEspFlag && p.nation[0] != '\0' && g_pubgEspTeam) {
-                snprintf(nameBuf, sizeof(nameBuf), "[%d] [%s] %s", tId, p.nation, baseName);
-            } else if (!isBot && g_pubgEspFlag && p.nation[0] != '\0') {
-                snprintf(nameBuf, sizeof(nameBuf), "[%s] %s", p.nation, baseName);
-            } else if (!isBot && g_pubgEspTeam) {
-                snprintf(nameBuf, sizeof(nameBuf), "[%d] %s", tId, baseName);
-            } else {
-                snprintf(nameBuf, sizeof(nameBuf), "%s", baseName);
+            if (g_pubgEspName) {
+                if (!isBot && g_pubgEspFlag && p.nation[0] != '\0') {
+                    snprintf(nameBuf, sizeof(nameBuf), "[%s] %s", p.nation, baseName);
+                } else {
+                    snprintf(nameBuf, sizeof(nameBuf), "%s", baseName);
+                }
             }
-            ds_imgui_text_centered(dl, font, 11.5f, centerX, infoY, p.isKnocked ? colKnocked : colName, nameBuf);
-            infoY += 12.5f;
-        }
 
-        // Health Style 1: Text ("HP: 100") below Name (VN Prime Screenshot 1)
-        if (showHp && g_pubgEspHealthStyle == 1) {
-            char hpBuf[32];
-            snprintf(hpBuf, sizeof(hpBuf), "HP: %.0f", p.health);
-            ds_imgui_text_centered(dl, font, 11.0f, centerX, infoY, hpCol, hpBuf);
-            infoY += 12.0f;
-        }
+            char distBuf[24] = {0};
+            if (g_pubgEspDist) {
+                snprintf(distBuf, sizeof(distBuf), "%.0fm", p.distanceMeters);
+            }
 
-        if (g_pubgEspDist) {
+            const float fontSz = 10.0f;
+            const float distSz = 9.5f;
+            const float badgeW = g_pubgEspTeam ? 22.0f : 0.0f;
+            ImVec2 nameSz = nameBuf[0] ? font->CalcTextSizeA(fontSz, FLT_MAX, 0.0f, nameBuf) : ImVec2(0, 0);
+            ImVec2 distTextSz = distBuf[0] ? font->CalcTextSizeA(distSz, FLT_MAX, 0.0f, distBuf) : ImVec2(0, 0);
+
+            float contentW = badgeW + (nameBuf[0] ? (nameSz.x + 8.0f) : 0.0f) + (distBuf[0] ? (distTextSz.x + 8.0f) : 0.0f);
+            float bannerW = fminf(fmaxf(contentW, 84.0f), 148.0f);
+            float leftX = headX - bannerW * 0.5f;
+            float rightX = headX + bannerW * 0.5f;
+
+            // Main translucent right panel (TeamID_Color2)
+            dl->AddRectFilled(ImVec2(leftX, bannerTopY), ImVec2(rightX, bannerBotY), teamBgCol, 1.5f);
+
+            // Solid left Team ID badge (TeamID_Color)
+            if (g_pubgEspTeam) {
+                dl->AddRectFilled(ImVec2(leftX, bannerTopY), ImVec2(leftX + badgeW, bannerBotY), teamBadgeCol, 1.5f);
+                char teamBuf[12];
+                if (isBot) {
+                    snprintf(teamBuf, sizeof(teamBuf), "AI");
+                } else if (tId < 10) {
+                    snprintf(teamBuf, sizeof(teamBuf), "0%d", tId);
+                } else {
+                    snprintf(teamBuf, sizeof(teamBuf), "%d", tId);
+                }
+                ImVec2 tSz = font->CalcTextSizeA(fontSz, FLT_MAX, 0.0f, teamBuf);
+                float tx = leftX + (badgeW - tSz.x) * 0.5f;
+                float ty = bannerTopY + (bannerH - 2.0f - tSz.y) * 0.5f;
+                dl->AddText(font, fontSz, ImVec2(tx + 0.8f, ty + 0.8f), IM_COL32(0, 0, 0, 150), teamBuf);
+                dl->AddText(font, fontSz, ImVec2(tx, ty), colWhite, teamBuf);
+            }
+
+            // Downward pointer triangle pointing to enemy head (Zenin signature)
+            dl->AddTriangleFilled(ImVec2(headX - 4.8f, bannerBotY),
+                                  ImVec2(headX + 4.8f, bannerBotY),
+                                  ImVec2(headX, bannerBotY + triH),
+                                  teamBgCol);
+
+            // Player Name text (white with dark shadow)
+            if (nameBuf[0]) {
+                float nx = leftX + badgeW + 4.0f;
+                float ny = bannerTopY + (bannerH - 2.0f - nameSz.y) * 0.5f;
+                dl->AddText(font, fontSz, ImVec2(nx + 0.9f, ny + 0.9f), IM_COL32(0, 0, 0, 185), nameBuf);
+                dl->AddText(font, fontSz, ImVec2(nx, ny), colWhite, nameBuf);
+            }
+
+            // Distance text aligned on right of banner
+            if (distBuf[0]) {
+                float dx = rightX - distTextSz.x - 4.0f;
+                float dy = bannerTopY + (bannerH - 2.0f - distTextSz.y) * 0.5f;
+                dl->AddText(font, distSz, ImVec2(dx + 0.8f, dy + 0.8f), IM_COL32(0, 0, 0, 185), distBuf);
+                dl->AddText(font, distSz, ImVec2(dx, dy), colWhite, distBuf);
+            }
+
+            // Zenin White Horizontal Health Bar along bottom of banner
+            if (showHp && g_pubgEspHealthStyle == 0) {
+                const float hpBarH = 2.2f;
+                dl->AddRectFilled(ImVec2(leftX, bannerBotY - hpBarH),
+                                  ImVec2(rightX, bannerBotY),
+                                  IM_COL32(0, 0, 0, 125), 0.5f);
+                ImU32 zeninHpCol = (p.isKnocked || hpRatio < 0.25f)
+                    ? IM_COL32(255, 65, 65, 240)
+                    : IM_COL32(255, 255, 255, 235);
+                if (hpRatio > 0.01f) {
+                    dl->AddRectFilled(ImVec2(leftX, bannerBotY - hpBarH),
+                                      ImVec2(leftX + bannerW * hpRatio, bannerBotY),
+                                      zeninHpCol, 0.5f);
+                }
+            }
+        } else if (g_pubgEspDist) {
             char distBuf[24];
             snprintf(distBuf, sizeof(distBuf), "%.0fm", p.distanceMeters);
-            ds_imgui_text_centered(dl, font, 11.0f, centerX, infoY, colWhite, distBuf);
+            ds_imgui_text_centered(dl, font, 10.5f, centerX, bottomY + 3.0f, colWhite, distBuf);
+        }
+
+        // Optional Health Style 2: Text ("HP: 100") below feet
+        if (showHp && g_pubgEspHealthStyle == 2) {
+            char hpBuf[32];
+            snprintf(hpBuf, sizeof(hpBuf), "HP: %.0f", p.health);
+            ds_imgui_text_centered(dl, font, 10.5f, centerX, bottomY + 3.0f, hpCol, hpBuf);
         }
     }
 
@@ -917,23 +1054,43 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
         ds_imgui_draw_minimap_radar(dl, width, height, players, count);
     }
 
-    // Top-Center Enemy Counter (VN Prime style: sleek dark pill with crisp white text)
+    // Top-Center Enemy Counter (Zenin style: Golden-amber warning triangle + outlined text)
     if (g_pubgEspEnemyNumber && ds_pubg_has_render_source() && (totalEnemies + totalBots > 0)) {
         char topBuf[64];
         int totalAround = totalEnemies + totalBots;
+        int maxDistInt = (int)roundf(g_dspubgMaxDistance);
         if (g_pubgLanguage == 1) {
-            snprintf(topBuf, sizeof(topBuf), "Total enemies around: %d", totalAround);
+            snprintf(topBuf, sizeof(topBuf), "%d Players in %d m", totalAround, maxDistInt);
         } else {
-            snprintf(topBuf, sizeof(topBuf), "Tong so dich xung quanh: %d", totalAround);
+            snprintf(topBuf, sizeof(topBuf), "%d Dich trong %d m", totalAround, maxDistInt);
         }
-        ImVec2 tsz = font->CalcTextSizeA(12.5f, FLT_MAX, 0.0f, topBuf);
-        float px = cx - tsz.x * 0.5f - 12.0f;
-        float py = 18.0f;
-        dl->AddRectFilled(ImVec2(px, py), ImVec2(px + tsz.x + 24.0f, py + tsz.y + 8.0f),
-                          IM_COL32(16, 16, 16, 205), 5.0f);
-        dl->AddRect(ImVec2(px, py), ImVec2(px + tsz.x + 24.0f, py + tsz.y + 8.0f),
-                    IM_COL32(95, 95, 95, 160), 5.0f, 0, 1.0f);
-        ds_imgui_text_centered(dl, font, 12.5f, cx, py + 4.0f, colWhite, topBuf);
+        const float fontSz = 15.0f;
+        const ImU32 zeninGold = IM_COL32(224, 166, 66, 255);
+        const ImU32 outlineBlack = IM_COL32(0, 0, 0, 240);
+        ImVec2 tsz = font->CalcTextSizeA(fontSz, FLT_MAX, 0.0f, topBuf);
+        const float iconW = 14.0f;
+        const float iconGap = 6.0f;
+        const float totalW = iconW + iconGap + tsz.x;
+        const float startX = cx - totalW * 0.5f;
+        const float topY = 14.0f;
+
+        // Warning triangle icon (matching Zenin ICON_FA_EXCLAMATION_TRIANGLE)
+        ImVec2 tTop(startX + iconW * 0.5f, topY + 1.5f);
+        ImVec2 tLeft(startX, topY + iconW - 0.5f);
+        ImVec2 tRight(startX + iconW, topY + iconW - 0.5f);
+        dl->AddTriangleFilled(tTop, tLeft, tRight, zeninGold);
+        dl->AddTriangle(tTop, tLeft, tRight, outlineBlack, 1.1f);
+        // Exclamation mark inside triangle
+        dl->AddLine(ImVec2(tTop.x, topY + 5.2f), ImVec2(tTop.x, topY + 9.2f), outlineBlack, 1.5f);
+        dl->AddCircleFilled(ImVec2(tTop.x, topY + 11.4f), 0.9f, outlineBlack, 6);
+
+        // Crisp 4-direction black outline + golden text
+        const float tx = startX + iconW + iconGap;
+        dl->AddText(font, fontSz, ImVec2(tx - 1.0f, topY), outlineBlack, topBuf);
+        dl->AddText(font, fontSz, ImVec2(tx + 1.0f, topY), outlineBlack, topBuf);
+        dl->AddText(font, fontSz, ImVec2(tx, topY - 1.0f), outlineBlack, topBuf);
+        dl->AddText(font, fontSz, ImVec2(tx, topY + 1.0f), outlineBlack, topBuf);
+        dl->AddText(font, fontSz, ImVec2(tx, topY), zeninGold, topBuf);
     }
 
     for (int i = 0; i < itemCount; i++) {
@@ -1026,32 +1183,8 @@ static bool ds_imgui_toggle_pref(const char *label, BOOL *flag, NSString *key) {
 - (void)shutdownImGui;
 @end
 
-static void ds_imgui_color_preview_row(const char *label, float labelW, int r, int g, int b, int a) {
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(label);
-    ImGui::SameLine(labelW);
-    float avail = ImGui::GetContentRegionAvail().x;
-    float swatchW = 20.0f;
-    float gap = 4.0f;
-    float boxW = fmaxf((avail - swatchW - gap * 4.0f) * 0.25f, 36.0f);
-    char buf[16];
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.25f, 0.25f, 0.25f, 0.96f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.25f, 0.25f, 0.25f, 0.96f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.25f, 0.25f, 0.25f, 0.96f));
-    snprintf(buf, sizeof(buf), "R:%d", r); ImGui::Button(buf, ImVec2(boxW, 20.0f)); ImGui::SameLine(0.0f, gap);
-    snprintf(buf, sizeof(buf), "G:%d", g); ImGui::Button(buf, ImVec2(boxW, 20.0f)); ImGui::SameLine(0.0f, gap);
-    snprintf(buf, sizeof(buf), "B:%d", b); ImGui::Button(buf, ImVec2(boxW, 20.0f)); ImGui::SameLine(0.0f, gap);
-    snprintf(buf, sizeof(buf), "A:%d", a); ImGui::Button(buf, ImVec2(boxW, 20.0f)); ImGui::SameLine(0.0f, gap);
-    ImGui::PopStyleColor(3);
-    ImVec4 sw((float)r / 255.0f, (float)g / 255.0f, (float)b / 255.0f, (float)a / 255.0f);
-    ImGui::ColorButton("##Swatch", sw, ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoDragDrop, ImVec2(swatchW, 20.0f));
-}
-
 @implementation DSImGuiMenuView {
     DSImGuiSoftCanvas _imgui;
-    int _activeTab;
-    int _espSubTab;
-    int _espVisualSubTab;
     CGPoint _pillOrigin;
     BOOL _pillOriginSet;
     CGPoint _panelOrigin;
@@ -1076,9 +1209,6 @@ static const CGFloat kDSPillH = 30.0;
         self.multipleTouchEnabled = NO;
         _pillOrigin = CGPointMake(14.0, 52.0);
         _pillOriginSet = YES;
-        _activeTab = 1; // Default to ESP tab
-        _espSubTab = 0;
-        _espVisualSubTab = 0;
         ds_imgui_load_pubg_defaults_once();
         _imgui.init(2.0f, 12.0f);
         [self renderMenuNow];
@@ -1092,8 +1222,8 @@ static const CGFloat kDSPillH = 30.0;
 
     CGRect target;
     if (_expanded) {
-        CGFloat w = MIN(620.0, CGRectGetWidth(sb) - 32.0);
-        CGFloat h = MIN(350.0, CGRectGetHeight(sb) - 26.0);
+        CGFloat w = MIN(460.0, CGRectGetWidth(sb) - 32.0);
+        CGFloat h = MIN(360.0, CGRectGetHeight(sb) - 24.0);
         if (!_panelOriginSet) {
             _panelOrigin = CGPointMake((CGRectGetWidth(sb) - w) * 0.5,
                                        (CGRectGetHeight(sb) - h) * 0.5);
@@ -1237,14 +1367,16 @@ static const CGFloat kDSPillH = 30.0;
     if (!_expanded) {
         ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f), ImGuiCond_Always);
         ImGui::SetNextWindowSize(ImVec2((float)bsz.width, (float)bsz.height), ImGuiCond_Always);
-        ImGui::SetNextWindowBgAlpha(0.88f);
+        ImGui::SetNextWindowBgAlpha(0.92f);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f, 4.0f));
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f);
         ImGuiWindowFlags pillFlags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                                      ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse;
         if (ImGui::Begin("##DSFloatingPill", nullptr, pillFlags)) {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.00f, 1.00f, 1.00f, 1.00f));
             ImGui::Button("DarkPubg", ImVec2((float)bsz.width - 8.0f, (float)bsz.height - 8.0f));
+            ImGui::PopStyleColor();
         }
         ImGui::End();
         ImGui::PopStyleVar(2);
@@ -1254,339 +1386,211 @@ static const CGFloat kDSPillH = 30.0;
 
         bool openFlag = true;
         ImGuiWindowFlags menuFlags = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
-                                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
-                                     ImGuiWindowFlags_NoScrollbar;
-        if (ImGui::Begin("VN Prime 4.2.0 - DarkPubg iOS", &openFlag, menuFlags)) {
+                                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
+        if (ImGui::Begin("DarkPubg", &openFlag, menuFlags)) {
+            ImGui::SetWindowFontScale(g_pubgMenuFontScale);
             const bool en = (g_pubgLanguage == 1);
 
-            // Top 5-tab navigation bar (VN Prime style)
-            const float availW = ImGui::GetContentRegionAvail().x;
-            const float tabGap = 5.0f;
-            const float tabW = (availW - tabGap * 4.0f) / 5.0f;
-            const char *tabLabels[5] = {
-                "Mainpage",
-                "ESP",
-                "Aimbot",
-                "Memory",
-                "Settings"
-            };
-            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.0f);
-            for (int ti = 0; ti < 5; ti++) {
-                if (ti > 0) ImGui::SameLine(0.0f, tabGap);
-                bool active = (_activeTab == ti);
-                ImGui::PushStyleColor(ImGuiCol_Button,
-                                      active ? ImVec4(0.46f, 0.46f, 0.46f, 0.98f)
-                                             : ImVec4(0.18f, 0.18f, 0.18f, 0.95f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
-                                      active ? ImVec4(0.52f, 0.52f, 0.52f, 1.00f)
-                                             : ImVec4(0.28f, 0.28f, 0.28f, 0.98f));
-                if (ImGui::Button(tabLabels[ti], ImVec2(tabW, 22.0f))) {
-                    _activeTab = ti;
+            char dbgBuf[128] = {};
+            ds_pubg_copy_debug_status(dbgBuf, sizeof(dbgBuf));
+            int te = 0, tb = 0;
+            ds_pubg_get_total_counts(&te, &tb);
+
+            // 1. Basic (Zenin style vertical accordion, opened by default)
+            if (ImGui::CollapsingHeader(en ? "Basic" : "Cơ bản (Basic)", ImGuiTreeNodeFlags_DefaultOpen)) {
+                const float availW = ImGui::GetContentRegionAvail().x;
+                const float btnW = floorf((availW - 8.0f) * 0.5f);
+
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.00f, 1.00f, 1.00f, 1.00f));
+                if (ImGui::Button(en ? "Save Config" : "Lưu cài đặt", ImVec2(btnW, 24.0f))) {
+                    [NSUserDefaults.standardUserDefaults synchronize];
                 }
-                ImGui::PopStyleColor(2);
-            }
-            ImGui::PopStyleVar();
+                ImGui::SameLine(0.0f, 8.0f);
+                if (ImGui::Button(en ? "Reset Config" : "Đặt lại mặc định", ImVec2(btnW, 24.0f))) {
+                    ds_imgui_reset_all_pubg_settings();
+                }
+                ImGui::PopStyleColor();
 
-            if (ImGui::BeginChild("##DSPrimeBody", ImVec2(0.0f, 0.0f), true)) {
-                char dbgBuf[128] = {};
-                ds_pubg_copy_debug_status(dbgBuf, sizeof(dbgBuf));
-
-                if (_activeTab == 0) {
-                    int te = 0, tb = 0;
-                    ds_pubg_get_total_counts(&te, &tb);
-                    ImGui::Text("Target: %s   |   Match: %s   |   Around: %dP / %dB",
-                                ds_pubg_has_render_source() ? "Attached" : "Waiting",
-                                ds_pubg_has_active_match() ? "In Match" : "Not in match",
-                                te, tb);
-                    ImGui::Separator();
-                    if (ImGui::BeginChild("##DSMainLog", ImVec2(0.0f, -24.0f), true)) {
-                        ImGui::TextColored(ImVec4(1.00f, 0.92f, 0.25f, 1.00f), "System");
-                        ImGui::TextWrapped("Welcome to DarkPubg iOS (Dear ImGui %s SoftCG).", IMGUI_VERSION);
-                        ImGui::TextColored(ImVec4(0.65f, 0.65f, 0.65f, 1.00f), "%s", dbgBuf);
-                    }
-                    ImGui::EndChild();
-                    ImGui::TextColored(ImVec4(0.60f, 0.60f, 0.60f, 1.00f), "%s", dbgBuf);
-                } else if (_activeTab == 1) {
-                    const float bodyW = ImGui::GetContentRegionAvail().x;
-                    const float leftW = floorf(bodyW * 0.36f);
-
-                    // Left Column: VN Prime Vietnamese/English Checklist
-                    if (ImGui::BeginChild("##DSEspLeft", ImVec2(leftW, 0.0f), true)) {
-                        bool espOn = ds_hosted_esp_enabled();
-                        if (ImGui::Checkbox(en ? "Enable ESP" : "Bật ESP", &espOn)) {
-                            ds_hosted_esp_set_enabled(espOn);
+                const char *langs[2] = { "Tiếng Việt", "English" };
+                ImGui::SetNextItemWidth(availW);
+                if (ImGui::BeginCombo("##ZeninLang", langs[g_pubgLanguage == 1 ? 1 : 0])) {
+                    for (int li = 0; li < 2; li++) {
+                        bool sel = (g_pubgLanguage == li);
+                        if (ImGui::Selectable(langs[li], sel)) {
+                            g_pubgLanguage = li;
+                            [NSUserDefaults.standardUserDefaults setInteger:li forKey:@"pubg_language"];
                         }
-                        ds_imgui_toggle_pref(en ? "Show name enemy" : "Hiện tên địch", &g_pubgEspName, @"pubg_name");
-                        ds_imgui_toggle_pref(en ? "Show skeleton enemy" : "Vẽ xương địch", &g_pubgEspSkeleton, @"pubg_skeleton");
-                        ds_imgui_toggle_pref(en ? "Show line" : "Vẽ đường thẳng", &g_pubgEspLine, @"pubg_line");
-                        ds_imgui_toggle_pref(en ? "Show distance enemy" : "Hiện khoảng cách địch", &g_pubgEspDist, @"pubg_dist");
-                        ds_imgui_toggle_pref(en ? "Show health" : "Hiện máu địch", &g_pubgEspHealth, @"pubg_health");
-                        ds_imgui_toggle_pref(en ? "Show box" : "Vẽ hộp", &g_pubgEspBox, @"pubg_box");
-                        ds_imgui_toggle_pref(en ? "Show item in box" : "Hiện item trong hòm", &g_pubgEspCrate, @"pubg_crate");
-                        ds_imgui_toggle_pref(en ? "Show vehicles" : "Hiện phương tiện", &g_pubgEspVehicle, @"pubg_vehicle");
-                        ds_imgui_toggle_pref(en ? "Show total enemy" : "Hiện số địch xung quanh", &g_pubgEspEnemyNumber, @"pubg_enemy_num");
-                        ds_imgui_toggle_pref(en ? "Show bomb alerts" : "Hiện bom và redzone", &g_pubgEspGrenade, @"pubg_grenade");
-                        ds_imgui_toggle_pref(en ? "Show radar" : "Hiện radar", &g_pubgEspRadar, @"pubg_radar");
-                        ds_imgui_toggle_pref(en ? "Show back arrow" : "Mũi tên sau lưng", &g_pubgEspArrow, @"pubg_arrow");
+                        if (sel) ImGui::SetItemDefaultFocus();
                     }
-                    ImGui::EndChild();
+                    ImGui::EndCombo();
+                }
 
-                    ImGui::SameLine(0.0f, 6.0f);
+                ImGui::Text("%s: %s  |  %s  |  %dP / %dB",
+                            en ? "Status" : "Trạng thái",
+                            ds_pubg_has_render_source() ? (en ? "Attached" : "Đã kết nối") : (en ? "Waiting" : "Đang chờ"),
+                            ds_pubg_has_active_match() ? (en ? "In Match" : "Trong trận") : (en ? "Lobby" : "Sảnh chờ"),
+                            te, tb);
+                ImGui::Separator();
+                ImGui::TextColored(ImVec4(0.25f, 0.35f, 0.50f, 1.00f), "%s", dbgBuf);
 
-                    // Right Column: Seamless flat sub-tabs + Dropdown combos matching VN Prime 1:1
-                    if (ImGui::BeginChild("##DSEspRight", ImVec2(0.0f, 0.0f), true)) {
-                        const char *subTabs[4] = {
-                            en ? "Visual ESP" : "Cấu hình chung",
-                            en ? "Grenade" : "Bom nổ",
-                            en ? "Vehicles" : "Phương tiện",
-                            en ? "Items" : "Vật phẩm"
-                        };
-                        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 2.0f);
-                        for (int si = 0; si < 4; si++) {
-                            if (si > 0) ImGui::SameLine(0.0f, 3.0f);
-                            bool sAct = (_espSubTab == si);
-                            ImGui::PushStyleColor(ImGuiCol_Button,
-                                                  sAct ? ImVec4(0.28f, 0.28f, 0.28f, 1.00f)
-                                                       : ImVec4(0.11f, 0.11f, 0.11f, 0.90f));
-                            if (ImGui::Button(subTabs[si], ImVec2(0.0f, 20.0f))) {
-                                _espSubTab = si;
-                            }
-                            ImGui::PopStyleColor();
+                ImGui::SetNextItemWidth(availW * 0.62f);
+                if (ImGui::SliderFloat(en ? "Menu Size" : "Cỡ chữ menu", &g_pubgMenuFontScale, 0.85f, 1.35f, "%.2fx")) {
+                    [NSUserDefaults.standardUserDefaults setFloat:g_pubgMenuFontScale forKey:@"pubg_menu_scale"];
+                }
+
+                if (ImGui::BeginTable("##ZeninBasicSplit", 2, ImGuiTableFlags_SizingStretchSame)) {
+                    ImGui::TableNextColumn();
+                    bool espOn = ds_hosted_esp_enabled();
+                    if (ImGui::Checkbox(en ? "Esp" : "Bật ESP", &espOn)) {
+                        ds_hosted_esp_set_enabled(espOn);
+                    }
+                    ds_imgui_toggle_pref(en ? "PlayerLine" : "Đường kẻ địch", &g_pubgEspLine, @"pubg_line");
+                    ds_imgui_toggle_pref(en ? "Bones" : "Xương địch", &g_pubgEspSkeleton, @"pubg_skeleton");
+                    ds_imgui_toggle_pref(en ? "PlayerDistance" : "Khoảng cách", &g_pubgEspDist, @"pubg_dist");
+                    ds_imgui_toggle_pref(en ? "PlayerBox" : "Hộp địch", &g_pubgEspBox, @"pubg_box");
+                    ds_imgui_toggle_pref(en ? "Health" : "Máu địch", &g_pubgEspHealth, @"pubg_health");
+
+                    ImGui::TableNextColumn();
+                    ds_imgui_toggle_pref(en ? "PlayerInfo" : "Tên địch", &g_pubgEspName, @"pubg_name");
+                    ds_imgui_toggle_pref(en ? "TeamID" : "Số Team", &g_pubgEspTeam, @"pubg_team");
+                    ds_imgui_toggle_pref(en ? "NationFlag" : "Quốc gia", &g_pubgEspFlag, @"pubg_flag");
+                    ds_imgui_toggle_pref(en ? "PlayerAround" : "Số địch xung quanh", &g_pubgEspEnemyNumber, @"pubg_enemy_num");
+                    ds_imgui_toggle_pref(en ? "MiniRadar" : "Radar mini", &g_pubgEspRadar, @"pubg_radar");
+                    ds_imgui_toggle_pref(en ? "BackArrow" : "Mũi tên sau lưng", &g_pubgEspArrow, @"pubg_arrow");
+                    ImGui::EndTable();
+                }
+
+                ImGui::Separator();
+                ImGui::TextUnformatted(en ? "Render FPS (Frame Per Second)" : "Tốc độ khung hình (Render FPS)");
+                int fpsMode = g_pubgRenderFpsMode;
+                if (ImGui::RadioButton("30", &fpsMode, 0)) {
+                    ds_hosted_apply_render_fps_mode(0);
+                }
+                ImGui::SameLine(0.0f, 22.0f);
+                if (ImGui::RadioButton("60", &fpsMode, 1)) {
+                    ds_hosted_apply_render_fps_mode(1);
+                }
+                ImGui::SameLine(0.0f, 22.0f);
+                if (ImGui::RadioButton(en ? "Unlimited" : "Không giới hạn", &fpsMode, 2)) {
+                    ds_hosted_apply_render_fps_mode(2);
+                }
+
+                ImGui::Separator();
+                const float ctrlW = availW * 0.62f;
+                const char *hpModes[3] = {
+                    en ? "Zenin Top Bar" : "Thanh ngang Zenin",
+                    en ? "Vertical Bar" : "Thanh dọc",
+                    en ? "Text (HP: 100)" : "Dạng chữ"
+                };
+                int hpIdx = (g_pubgEspHealthStyle >= 0 && g_pubgEspHealthStyle <= 2) ? g_pubgEspHealthStyle : 0;
+                ImGui::SetNextItemWidth(ctrlW);
+                if (ImGui::BeginCombo(en ? "Health Style" : "Kiểu máu", hpModes[hpIdx])) {
+                    for (int m = 0; m < 3; m++) {
+                        bool sel = (hpIdx == m);
+                        if (ImGui::Selectable(hpModes[m], sel)) {
+                            g_pubgEspHealthStyle = m;
+                            [NSUserDefaults.standardUserDefaults setInteger:m forKey:@"pubg_health_style"];
                         }
-                        ImGui::Separator();
+                        if (sel) ImGui::SetItemDefaultFocus();
+                    }
+                    ImGui::EndCombo();
+                }
 
-                        if (_espSubTab == 0) {
-                            const char *visTabs[5] = {
-                                en ? "Name" : "Tên",
-                                en ? "Skeleton" : "Xương",
-                                en ? "Distance" : "Khoảng cách",
-                                en ? "Health" : "Máu",
-                                en ? "Radar" : "Radar"
-                            };
-                            for (int vi = 0; vi < 5; vi++) {
-                                if (vi > 0) ImGui::SameLine(0.0f, 3.0f);
-                                bool vAct = (_espVisualSubTab == vi);
-                                ImGui::PushStyleColor(ImGuiCol_Button,
-                                                      vAct ? ImVec4(0.28f, 0.28f, 0.28f, 1.00f)
-                                                           : ImVec4(0.10f, 0.10f, 0.10f, 0.85f));
-                                if (ImGui::Button(visTabs[vi], ImVec2(0.0f, 19.0f))) {
-                                    _espVisualSubTab = vi;
-                                }
-                                ImGui::PopStyleColor();
-                            }
-                            ImGui::Separator();
-
-                            const float labelW = 92.0f;
-                            const float ctrlW = fmaxf(ImGui::GetContentRegionAvail().x - labelW - 6.0f, 80.0f);
-
-                            if (_espVisualSubTab == 0) {
-                                ds_imgui_toggle_pref(en ? "Show nation enemy" : "Hiện quốc gia địch", &g_pubgEspFlag, @"pubg_flag");
-                                ds_imgui_toggle_pref(en ? "Show ID enemy" : "Hiện số team địch", &g_pubgEspTeam, @"pubg_team");
-                                ds_imgui_color_preview_row(en ? "Text color" : "Màu sắc chữ", labelW, 50, 195, 255, 255);
-                                ds_imgui_color_preview_row(en ? "Border color" : "Màu viền", labelW, 0, 0, 0, 255);
-                                ImGui::AlignTextToFramePadding();
-                                ImGui::TextUnformatted(en ? "Max dist" : "Khoảng cách");
-                                ImGui::SameLine(labelW);
-                                ImGui::SetNextItemWidth(ctrlW);
-                                if (ImGui::SliderFloat("##MaxDist", &g_dspubgMaxDistance, 50.0f, 500.0f, "%.0fm")) {
-                                    [NSUserDefaults.standardUserDefaults setFloat:g_dspubgMaxDistance forKey:@"pubg_zoom_dist"];
-                                }
-                            } else if (_espVisualSubTab == 1) {
-                                // VN Prime Skeleton sub-tab: Dropdown "Chế độ màu" + Slider "Độ dày"
-                                const char *skelModes[2] = {
-                                    en ? "By team" : "Theo team",
-                                    en ? "Solid white" : "Màu trắng"
-                                };
-                                ImGui::AlignTextToFramePadding();
-                                ImGui::TextUnformatted(en ? "Color mode" : "Chế độ màu");
-                                ImGui::SameLine(labelW);
-                                ImGui::SetNextItemWidth(ctrlW);
-                                if (ImGui::BeginCombo("##SkelColorMode", skelModes[g_pubgEspSkelColorMode == 1 ? 1 : 0])) {
-                                    for (int m = 0; m < 2; m++) {
-                                        bool sel = (g_pubgEspSkelColorMode == m);
-                                        if (ImGui::Selectable(skelModes[m], sel)) {
-                                            g_pubgEspSkelColorMode = m;
-                                            [NSUserDefaults.standardUserDefaults setInteger:m forKey:@"pubg_skel_color_mode"];
-                                        }
-                                        if (sel) ImGui::SetItemDefaultFocus();
-                                    }
-                                    ImGui::EndCombo();
-                                }
-                                ImGui::AlignTextToFramePadding();
-                                ImGui::TextUnformatted(en ? "Thickness" : "Độ dày");
-                                ImGui::SameLine(labelW);
-                                ImGui::SetNextItemWidth(ctrlW);
-                                if (ImGui::SliderFloat("##SkelThick", &g_pubgEspThickness, 0.8f, 3.5f, "%.3f")) {
-                                    [NSUserDefaults.standardUserDefaults setFloat:g_pubgEspThickness forKey:@"pubg_thickness"];
-                                }
-                            } else if (_espVisualSubTab == 2) {
-                                ds_imgui_toggle_pref(en ? "Show distance enemy" : "Hiện khoảng cách địch", &g_pubgEspDist, @"pubg_dist");
-                                ImGui::AlignTextToFramePadding();
-                                ImGui::TextUnformatted(en ? "ESP dist" : "Tầm xa");
-                                ImGui::SameLine(labelW);
-                                ImGui::SetNextItemWidth(ctrlW);
-                                if (ImGui::SliderFloat("##DistMax", &g_dspubgMaxDistance, 50.0f, 500.0f, "%.0fm")) {
-                                    [NSUserDefaults.standardUserDefaults setFloat:g_dspubgMaxDistance forKey:@"pubg_zoom_dist"];
-                                }
-                            } else if (_espVisualSubTab == 3) {
-                                // VN Prime Health sub-tab: Dropdown "Loại hiển thị" (Thanh dọc / Dạng chữ)
-                                const char *hpModes[2] = {
-                                    en ? "Vertical bar" : "Thanh dọc",
-                                    en ? "Text (HP: 100)" : "Dạng chữ"
-                                };
-                                ImGui::AlignTextToFramePadding();
-                                ImGui::TextUnformatted(en ? "Display type" : "Loại hiển thị");
-                                ImGui::SameLine(labelW);
-                                ImGui::SetNextItemWidth(ctrlW);
-                                if (ImGui::BeginCombo("##HpStyleCombo", hpModes[g_pubgEspHealthStyle == 1 ? 1 : 0])) {
-                                    for (int m = 0; m < 2; m++) {
-                                        bool sel = (g_pubgEspHealthStyle == m);
-                                        if (ImGui::Selectable(hpModes[m], sel)) {
-                                            g_pubgEspHealthStyle = m;
-                                            [NSUserDefaults.standardUserDefaults setInteger:m forKey:@"pubg_health_style"];
-                                        }
-                                        if (sel) ImGui::SetItemDefaultFocus();
-                                    }
-                                    ImGui::EndCombo();
-                                }
-                                ds_imgui_color_preview_row(en ? "Text color" : "Màu sắc chữ", labelW, 0, 255, 70, 255);
-                                ds_imgui_toggle_pref(en ? "Show health" : "Hiện máu địch", &g_pubgEspHealth, @"pubg_health");
-                            } else {
-                                ds_imgui_toggle_pref(en ? "Show mini radar" : "Hiện radar", &g_pubgEspRadar, @"pubg_radar");
-                                ds_imgui_toggle_pref(en ? "Show back arrow" : "Mũi tên sau lưng", &g_pubgEspArrow, @"pubg_arrow");
-                                ds_imgui_toggle_pref(en ? "Show total enemy" : "Hiện số địch xung quanh", &g_pubgEspEnemyNumber, @"pubg_enemy_num");
-                            }
-
-                            ImGui::Spacing();
-                            ImGui::Separator();
-                            ImGui::TextColored(ImVec4(0.60f, 0.78f, 0.96f, 1.00f), "%s", dbgBuf);
-                        } else if (_espSubTab == 1) {
-                            ds_imgui_toggle_pref(en ? "Show bomb alerts" : "Hiện bom và vùng nổ", &g_pubgEspGrenade, @"pubg_grenade");
-                        } else if (_espSubTab == 2) {
-                            ds_imgui_toggle_pref(en ? "Show vehicles" : "Hiện phương tiện", &g_pubgEspVehicle, @"pubg_vehicle");
-                            ds_imgui_toggle_pref(en ? "Vehicle HP" : "Máu xe", &g_pubgEspVehicleHp, @"pubg_vehicle_hp");
-                            ds_imgui_toggle_pref(en ? "Vehicle fuel" : "Xăng xe", &g_pubgEspVehicleFuel, @"pubg_vehicle_fuel");
-                        } else {
-                            if (ImGui::BeginTable("##DSItemsGrid", 2, ImGuiTableFlags_SizingStretchSame)) {
-                                ImGui::TableNextColumn();
-                                ds_imgui_toggle_pref(en ? "Loot Crates" : "Hòm xác / Thính", &g_pubgEspCrate, @"pubg_crate");
-                                ImGui::TableNextColumn();
-                                ds_imgui_toggle_pref("Flare Gun", &g_pubgEspFlareGun, @"pubg_flaregun");
-
-                                ImGui::TableNextColumn();
-                                ds_imgui_toggle_pref(en ? "Scopes" : "Ống ngắm", &g_pubgEspScope, @"pubg_scope");
-                                ImGui::TableNextColumn();
-                                ds_imgui_toggle_pref(en ? "Meds / Boost" : "Máu / Nước", &g_pubgEspDrug, @"pubg_drug");
-
-                                ImGui::TableNextColumn();
-                                ds_imgui_toggle_pref("AR Rifles", &g_pubgEspWeaponAR, @"pubg_weapon_ar");
-                                ImGui::TableNextColumn();
-                                ds_imgui_toggle_pref("SMG", &g_pubgEspWeaponSMG, @"pubg_weapon_smg");
-
-                                ImGui::TableNextColumn();
-                                ds_imgui_toggle_pref("Shotgun", &g_pubgEspWeaponShotgun, @"pubg_weapon_shotgun");
-                                ImGui::TableNextColumn();
-                                ds_imgui_toggle_pref("Sniper / DMR", &g_pubgEspWeaponSniper, @"pubg_weapon_sniper");
-
-                                ImGui::TableNextColumn();
-                                ds_imgui_toggle_pref("Armor Lv1", &g_pubgEspArmorLv1, @"pubg_armor_lv1");
-                                ImGui::TableNextColumn();
-                                ds_imgui_toggle_pref("Armor Lv2", &g_pubgEspArmorLv2, @"pubg_armor_lv2");
-
-                                ImGui::TableNextColumn();
-                                ds_imgui_toggle_pref("Armor Lv3", &g_pubgEspArmorLv3, @"pubg_armor_lv3");
-                                ImGui::TableNextColumn();
-                                ds_imgui_toggle_pref(en ? "Ammo" : "Đạn", &g_pubgEspAmmo, @"pubg_ammo");
-                                ImGui::EndTable();
-                            }
-                            ImGui::Spacing();
-                            if (ImGui::SliderFloat(en ? "Item dist" : "Tầm vật phẩm", &g_pubgItemMaxDistance, 30.0f, 300.0f, "%.0fm")) {
-                                [NSUserDefaults.standardUserDefaults setFloat:g_pubgItemMaxDistance forKey:@"pubg_item_dist"];
-                            }
+                const char *skelModes[3] = {
+                    en ? "Zenin Green" : "Xanh Zenin",
+                    en ? "By Team" : "Theo team",
+                    en ? "Solid White" : "Màu trắng"
+                };
+                int skelIdx = (g_pubgEspSkelColorMode >= 0 && g_pubgEspSkelColorMode <= 2) ? g_pubgEspSkelColorMode : 0;
+                ImGui::SetNextItemWidth(ctrlW);
+                if (ImGui::BeginCombo(en ? "Bone Color" : "Màu xương", skelModes[skelIdx])) {
+                    for (int m = 0; m < 3; m++) {
+                        bool sel = (skelIdx == m);
+                        if (ImGui::Selectable(skelModes[m], sel)) {
+                            g_pubgEspSkelColorMode = m;
+                            [NSUserDefaults.standardUserDefaults setInteger:m forKey:@"pubg_skel_color_mode"];
                         }
-                        ImGui::PopStyleVar();
+                        if (sel) ImGui::SetItemDefaultFocus();
                     }
-                    ImGui::EndChild();
-                } else if (_activeTab == 2) {
-                    const float bodyW = ImGui::GetContentRegionAvail().x;
-                    if (ImGui::BeginChild("##DSAimLeft", ImVec2(floorf(bodyW * 0.34f), 0.0f), true)) {
-                        ImGui::TextColored(ImVec4(1.00f, 0.92f, 0.25f, 1.00f), "Read-Only External HUD");
-                        ImGui::TextWrapped("Aimbot is disabled in external read-only mode.");
-                    }
-                    ImGui::EndChild();
-                    ImGui::SameLine(0.0f, 6.0f);
-                    if (ImGui::BeginChild("##DSAimRight", ImVec2(0.0f, 0.0f), true)) {
-                        ImGui::TextUnformatted("Aimbot");
-                        ImGui::Separator();
-                        ImGui::TextColored(ImVec4(0.65f, 0.65f, 0.65f, 1.00f),
-                                           "Only ESP / Visual features are active.");
-                    }
-                    ImGui::EndChild();
-                } else if (_activeTab == 3) {
-                    const float bodyW = ImGui::GetContentRegionAvail().x;
-                    if (ImGui::BeginChild("##DSMemLeft", ImVec2(floorf(bodyW * 0.36f), 0.0f), true)) {
-                        ImGui::TextColored(ImVec4(1.00f, 0.92f, 0.25f, 1.00f), "** External Read-Only **");
-                    }
-                    ImGui::EndChild();
-                    ImGui::SameLine(0.0f, 6.0f);
-                    if (ImGui::BeginChild("##DSMemRight", ImVec2(0.0f, 0.0f), true)) {
-                        ImGui::TextColored(ImVec4(0.75f, 0.75f, 0.75f, 1.00f), "Live Reader State:");
-                        ImGui::TextWrapped("%s", dbgBuf);
-                    }
-                    ImGui::EndChild();
-                } else {
-                    const float bodyW = ImGui::GetContentRegionAvail().x;
-                    const float halfW = floorf((bodyW - 6.0f) * 0.54f);
+                    ImGui::EndCombo();
+                }
 
-                    if (ImGui::BeginChild("##DSSetLeft", ImVec2(halfW, 128.0f), true)) {
-                        bool espOn = ds_hosted_esp_enabled();
-                        if (ImGui::Checkbox(en ? "Enable ESP overlay" : "Bật lớp phủ ESP", &espOn)) {
-                            ds_hosted_esp_set_enabled(espOn);
-                        }
-                        if (ImGui::SliderFloat(en ? "ESP Dist" : "Tầm ESP", &g_dspubgMaxDistance, 50.0f, 500.0f, "%.0fm")) {
-                            [NSUserDefaults.standardUserDefaults setFloat:g_dspubgMaxDistance forKey:@"pubg_zoom_dist"];
-                        }
-                        const float btnW = (ImGui::GetContentRegionAvail().x - 6.0f) * 0.5f;
-                        if (ImGui::Button(en ? "Save menu" : "Lưu menu", ImVec2(btnW, 22.0f))) {
-                            [NSUserDefaults.standardUserDefaults synchronize];
-                        }
-                        ImGui::SameLine(0.0f, 6.0f);
-                        if (ImGui::Button(en ? "Reset menu" : "Mặc định", ImVec2(btnW, 22.0f))) {
-                            ds_imgui_reset_all_pubg_settings();
-                        }
-                        ImGui::TextColored(ImVec4(0.75f, 0.75f, 0.75f, 1.00f), "DarkPubg iOS SoftCG ImGui");
-                    }
-                    ImGui::EndChild();
+                ImGui::SetNextItemWidth(ctrlW);
+                if (ImGui::SliderFloat(en ? "ESP Distance" : "Tầm hiển thị", &g_dspubgMaxDistance, 50.0f, 500.0f, "%.0fM")) {
+                    [NSUserDefaults.standardUserDefaults setFloat:g_dspubgMaxDistance forKey:@"pubg_zoom_dist"];
+                }
 
-                    ImGui::SameLine(0.0f, 6.0f);
-
-                    if (ImGui::BeginChild("##DSSetRight", ImVec2(0.0f, 128.0f), true)) {
-                        ImVec2 av = ImGui::GetContentRegionAvail();
-                        if (ImGui::Button(en ? "Hide menu" : "Ẩn menu", ImVec2(av.x, av.y))) {
-                            shouldCollapse = YES;
-                        }
-                    }
-                    ImGui::EndChild();
-
-                    ImGui::Spacing();
-                    const char *langs[2] = { "Tiếng Việt", "English" };
-                    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-                    if (ImGui::BeginCombo("##LangCombo", langs[g_pubgLanguage == 1 ? 1 : 0])) {
-                        for (int li = 0; li < 2; li++) {
-                            bool sel = (g_pubgLanguage == li);
-                            if (ImGui::Selectable(langs[li], sel)) {
-                                g_pubgLanguage = li;
-                                [NSUserDefaults.standardUserDefaults setInteger:li forKey:@"pubg_language"];
-                            }
-                            if (sel) ImGui::SetItemDefaultFocus();
-                        }
-                        ImGui::EndCombo();
-                    }
-                    ImGui::Spacing();
-                    ImGui::TextColored(ImVec4(0.60f, 0.78f, 0.96f, 1.00f), "%s", dbgBuf);
+                ImGui::SetNextItemWidth(ctrlW);
+                if (ImGui::SliderFloat(en ? "Thickness" : "Độ dày nét", &g_pubgEspThickness, 0.8f, 3.5f, "%.2f")) {
+                    [NSUserDefaults.standardUserDefaults setFloat:g_pubgEspThickness forKey:@"pubg_thickness"];
                 }
             }
-            ImGui::EndChild();
+
+            // 2. Aimbot (Zenin accordion slot - External Read-Only HUD notice)
+            if (ImGui::CollapsingHeader("Aimbot")) {
+                ImGui::TextColored(ImVec4(0.75f, 0.35f, 0.05f, 1.00f),
+                                   "%s",
+                                   en ? "Read-Only External HUD" : "Chế độ HUD đọc ngoài (Read-Only)");
+                ImGui::TextWrapped("%s",
+                                   en ? "Aimbot is disabled in external read-only mode. Only ESP & visual features are active."
+                                      : "Aimbot đã tắt ở chế độ đọc ngoài. Chỉ bật các tính năng hiển thị ESP.");
+            }
+
+            // 3. Equipment
+            if (ImGui::CollapsingHeader(en ? "Equipment" : "Trang bị (Equipment)")) {
+                if (ImGui::BeginTable("##ZeninEquipSplit", 2, ImGuiTableFlags_SizingStretchSame)) {
+                    ImGui::TableNextColumn();
+                    ds_imgui_toggle_pref(en ? "AR Rifles" : "Súng trường (AR)", &g_pubgEspWeaponAR, @"pubg_weapon_ar");
+                    ds_imgui_toggle_pref("SMG", &g_pubgEspWeaponSMG, @"pubg_weapon_smg");
+                    ds_imgui_toggle_pref("Shotgun", &g_pubgEspWeaponShotgun, @"pubg_weapon_shotgun");
+                    ds_imgui_toggle_pref(en ? "Sniper / DMR" : "Súng bắn tỉa", &g_pubgEspWeaponSniper, @"pubg_weapon_sniper");
+                    ds_imgui_toggle_pref(en ? "Bullet / Ammo" : "Đạn", &g_pubgEspAmmo, @"pubg_ammo");
+
+                    ImGui::TableNextColumn();
+                    ds_imgui_toggle_pref(en ? "Armor Lv1" : "Giáp / Mũ Lv1", &g_pubgEspArmorLv1, @"pubg_armor_lv1");
+                    ds_imgui_toggle_pref(en ? "Armor Lv2" : "Giáp / Mũ Lv2", &g_pubgEspArmorLv2, @"pubg_armor_lv2");
+                    ds_imgui_toggle_pref(en ? "Armor Lv3" : "Giáp / Mũ Lv3", &g_pubgEspArmorLv3, @"pubg_armor_lv3");
+                    ds_imgui_toggle_pref(en ? "Sight / Scope" : "Ống ngắm", &g_pubgEspScope, @"pubg_scope");
+                    ImGui::EndTable();
+                }
+                ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.62f);
+                if (ImGui::SliderFloat(en ? "Item Distance" : "Tầm vật phẩm", &g_pubgItemMaxDistance, 30.0f, 300.0f, "%.0fM")) {
+                    [NSUserDefaults.standardUserDefaults setFloat:g_pubgItemMaxDistance forKey:@"pubg_item_dist"];
+                }
+            }
+
+            // 4. Medical
+            if (ImGui::CollapsingHeader(en ? "Medical" : "Y tế (Medical)")) {
+                if (ImGui::BeginTable("##ZeninMedSplit", 2, ImGuiTableFlags_SizingStretchSame)) {
+                    ImGui::TableNextColumn();
+                    ds_imgui_toggle_pref(en ? "Drug / Meds" : "Thuốc / Máu", &g_pubgEspDrug, @"pubg_drug");
+                    ImGui::EndTable();
+                }
+            }
+
+            // 5. Vehicle
+            if (ImGui::CollapsingHeader(en ? "Vehicle" : "Phương tiện (Vehicle)")) {
+                if (ImGui::BeginTable("##ZeninVehSplit", 2, ImGuiTableFlags_SizingStretchSame)) {
+                    ImGui::TableNextColumn();
+                    ds_imgui_toggle_pref(en ? "Vehicle" : "Phương tiện", &g_pubgEspVehicle, @"pubg_vehicle");
+                    ds_imgui_toggle_pref(en ? "Vehicle HP" : "Máu xe", &g_pubgEspVehicleHp, @"pubg_vehicle_hp");
+                    ImGui::TableNextColumn();
+                    ds_imgui_toggle_pref(en ? "Vehicle Fuel" : "Xăng xe", &g_pubgEspVehicleFuel, @"pubg_vehicle_fuel");
+                    ImGui::EndTable();
+                }
+            }
+
+            // 6. Misc
+            if (ImGui::CollapsingHeader(en ? "Misc" : "Khác (Misc)")) {
+                if (ImGui::BeginTable("##ZeninMiscSplit", 2, ImGuiTableFlags_SizingStretchSame)) {
+                    ImGui::TableNextColumn();
+                    ds_imgui_toggle_pref(en ? "Airdrop / Crate" : "Thính / Hòm xác", &g_pubgEspCrate, @"pubg_crate");
+                    ds_imgui_toggle_pref(en ? "Grenade" : "Cảnh báo bom", &g_pubgEspGrenade, @"pubg_grenade");
+                    ImGui::TableNextColumn();
+                    ds_imgui_toggle_pref("FlareGun", &g_pubgEspFlareGun, @"pubg_flaregun");
+                    ImGui::EndTable();
+                }
+            }
         }
         ImGui::End();
         if (!openFlag) {
