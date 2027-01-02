@@ -691,8 +691,7 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
 
 @interface DSImGuiMenuView : DSMetalCanvasView
 @property (nonatomic, assign) BOOL expanded;
-@property (nonatomic, readonly) CGRect toggleHitRect;
-@property (nonatomic, readonly) CGRect panelHitRect;
+- (void)syncFrameToSuperview;
 - (void)renderMenuFrame;
 - (void)shutdownImGui;
 @end
@@ -709,26 +708,33 @@ static bool ds_imgui_toggle_pref(const char *label, BOOL *flag, NSString *key) {
 
 @implementation DSImGuiMenuView {
     DSImGuiMetalState _imgui;
-    CGRect _toggleHitRect;
-    CGRect _panelHitRect;
+    CGPoint _pillOrigin;
+    BOOL _pillOriginSet;
+    CGPoint _panelOrigin;
+    BOOL _panelOriginSet;
     CGPoint _touchPos;
+    CGPoint _touchStartInSuper;
+    CGPoint _originAtDragStart;
     BOOL _touchActive;
+    BOOL _draggingView;
+    BOOL _dragTitleBar;
     BOOL _pendingDown;
     BOOL _pendingUp;
     BOOL _needsRedraw;
     int _idleFramesRemaining;
-    BOOL _pillPosInitialized;
-    ImVec2 _pillPos;
 }
 
+static const CGFloat kDSPillW = 118.0;
+static const CGFloat kDSPillH = 36.0;
+
 - (instancetype)initWithFrame:(CGRect)frame {
-    self = [super initWithFrame:frame];
+    self = [super initWithFrame:CGRectMake(14.0, 52.0, kDSPillW, kDSPillH)];
     if (self) {
         [self configureMetalLayer];
         self.userInteractionEnabled = YES;
         self.multipleTouchEnabled = NO;
-        _toggleHitRect = CGRectMake(14.0, 52.0, 96.0, 32.0);
-        _panelHitRect = CGRectZero;
+        _pillOrigin = CGPointMake(14.0, 52.0);
+        _pillOriginSet = YES;
         _needsRedraw = YES;
         _idleFramesRemaining = 4;
         ds_imgui_load_pubg_defaults_once();
@@ -736,21 +742,47 @@ static bool ds_imgui_toggle_pref(const char *label, BOOL *flag, NSString *key) {
     return self;
 }
 
-- (CGRect)toggleHitRect { return _toggleHitRect; }
-- (CGRect)panelHitRect { return _panelHitRect; }
+- (void)syncFrameToSuperview {
+    CGRect sb = self.superview ? self.superview.bounds : UIScreen.mainScreen.bounds;
+    if (CGRectGetWidth(sb) < 1.0 || CGRectGetHeight(sb) < 1.0) return;
 
-- (void)setExpanded:(BOOL)expanded {
-    if (_expanded != expanded) {
-        _expanded = expanded;
+    CGRect target;
+    if (_expanded) {
+        CGFloat w = MIN(360.0, CGRectGetWidth(sb) - 24.0);
+        CGFloat h = MIN(330.0, CGRectGetHeight(sb) - 36.0);
+        if (!_panelOriginSet) {
+            _panelOrigin = CGPointMake((CGRectGetWidth(sb) - w) * 0.5,
+                                       (CGRectGetHeight(sb) - h) * 0.5);
+            _panelOriginSet = YES;
+        }
+        _panelOrigin.x = MAX(8.0, MIN(_panelOrigin.x, CGRectGetWidth(sb) - w - 8.0));
+        _panelOrigin.y = MAX(8.0, MIN(_panelOrigin.y, CGRectGetHeight(sb) - h - 8.0));
+        target = CGRectMake(round(_panelOrigin.x), round(_panelOrigin.y), round(w), round(h));
+    } else {
+        if (!_pillOriginSet) {
+            _pillOrigin = CGPointMake(14.0, 52.0);
+            _pillOriginSet = YES;
+        }
+        _pillOrigin.x = MAX(6.0, MIN(_pillOrigin.x, CGRectGetWidth(sb) - kDSPillW - 6.0));
+        _pillOrigin.y = MAX(6.0, MIN(_pillOrigin.y, CGRectGetHeight(sb) - kDSPillH - 6.0));
+        target = CGRectMake(round(_pillOrigin.x), round(_pillOrigin.y), kDSPillW, kDSPillH);
+    }
+
+    if (!CGRectEqualToRect(self.frame, target)) {
+        self.frame = target;
         _needsRedraw = YES;
         _idleFramesRemaining = 4;
     }
 }
 
-- (void)setFrame:(CGRect)frame {
-    [super setFrame:frame];
-    _needsRedraw = YES;
-    _idleFramesRemaining = 4;
+- (void)setExpanded:(BOOL)expanded {
+    if (_expanded != expanded) {
+        _expanded = expanded;
+        g_hostedMenuExpanded = expanded;
+        [self syncFrameToSuperview];
+        _needsRedraw = YES;
+        _idleFramesRemaining = 4;
+    }
 }
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
@@ -758,6 +790,10 @@ static bool ds_imgui_toggle_pref(const char *label, BOOL *flag, NSString *key) {
     UITouch *t = [touches anyObject];
     if (!t) return;
     _touchPos = [t locationInView:self];
+    _touchStartInSuper = self.superview ? [t locationInView:self.superview] : _touchPos;
+    _originAtDragStart = _expanded ? _panelOrigin : _pillOrigin;
+    _draggingView = NO;
+    _dragTitleBar = (_expanded && _touchPos.y <= 30.0 && _touchPos.x < CGRectGetWidth(self.bounds) - 34.0);
     _touchActive = YES;
     _pendingDown = YES;
     _needsRedraw = YES;
@@ -768,6 +804,26 @@ static bool ds_imgui_toggle_pref(const char *label, BOOL *flag, NSString *key) {
     (void)event;
     UITouch *t = [touches anyObject];
     if (!t) return;
+    CGPoint curSuper = self.superview ? [t locationInView:self.superview] : [t locationInView:self];
+    CGFloat dx = curSuper.x - _touchStartInSuper.x;
+    CGFloat dy = curSuper.y - _touchStartInSuper.y;
+
+    if (!_expanded || _dragTitleBar) {
+        if (!_draggingView && hypot(dx, dy) >= 8.0) {
+            _draggingView = YES;
+            _pendingDown = NO;
+        }
+        if (_draggingView) {
+            if (_expanded) {
+                _panelOrigin = CGPointMake(_originAtDragStart.x + dx, _originAtDragStart.y + dy);
+            } else {
+                _pillOrigin = CGPointMake(_originAtDragStart.x + dx, _originAtDragStart.y + dy);
+            }
+            [self syncFrameToSuperview];
+            return;
+        }
+    }
+
     _touchPos = [t locationInView:self];
     _needsRedraw = YES;
     _idleFramesRemaining = 4;
@@ -777,14 +833,35 @@ static bool ds_imgui_toggle_pref(const char *label, BOOL *flag, NSString *key) {
     (void)event;
     UITouch *t = [touches anyObject];
     if (t) _touchPos = [t locationInView:self];
+    BOOL wasDragging = _draggingView;
+    _draggingView = NO;
+    _dragTitleBar = NO;
     _touchActive = NO;
-    _pendingUp = YES;
+    if (!wasDragging) {
+        BOOL shouldCollapse = NO;
+        if (!_expanded) {
+            // Fast, reliable tap on collapsed pill expands the menu immediately.
+            self.expanded = YES;
+            return;
+        }
+        _pendingUp = YES;
+    } else {
+        _pendingDown = NO;
+        _pendingUp = NO;
+    }
     _needsRedraw = YES;
     _idleFramesRemaining = 4;
 }
 
 - (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
-    [self touchesEnded:touches withEvent:event];
+    (void)event;
+    _draggingView = NO;
+    _dragTitleBar = NO;
+    _touchActive = NO;
+    _pendingDown = NO;
+    _pendingUp = YES;
+    _needsRedraw = YES;
+    _idleFramesRemaining = 4;
 }
 
 - (void)shutdownImGui {
@@ -856,44 +933,30 @@ static bool ds_imgui_toggle_pref(const char *label, BOOL *flag, NSString *key) {
         ImGui_ImplMetal_NewFrame(rpd);
         ImGui::NewFrame();
 
-        // 1. Floating Draggable Toggle Pill
-        if (!_pillPosInitialized) {
-            _pillPos = ImVec2(14.0f, 52.0f);
-            _pillPosInitialized = YES;
-        }
-        ImGui::SetNextWindowPos(_pillPos, ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowBgAlpha(0.88f);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f, 5.0f));
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 14.0f);
-        ImGuiWindowFlags pillFlags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-                                     ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
-                                     ImGuiWindowFlags_NoScrollbar;
-        if (ImGui::Begin("##DSFloatingPill", nullptr, pillFlags)) {
-            const char *pillTitle = _expanded ? "DARKPUBG [-]" : "DARKPUBG [+]";
-            if (ImGui::Button(pillTitle, ImVec2(104.0f, 26.0f))) {
-                _expanded = !_expanded;
-                g_hostedMenuExpanded = _expanded;
-                _needsRedraw = YES;
-                _idleFramesRemaining = 4;
+        BOOL shouldCollapse = NO;
+        if (!_expanded) {
+            // Compact floating toggle pill filling this small CAMetalLayer.
+            ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f), ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2((float)bsz.width, (float)bsz.height), ImGuiCond_Always);
+            ImGui::SetNextWindowBgAlpha(0.90f);
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f, 4.0f));
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 12.0f);
+            ImGuiWindowFlags pillFlags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                                         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                                         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse;
+            if (ImGui::Begin("##DSFloatingPill", nullptr, pillFlags)) {
+                ImGui::Button("DARKPUBG [+]", ImVec2((float)bsz.width - 8.0f, (float)bsz.height - 8.0f));
             }
-            ImVec2 wp = ImGui::GetWindowPos();
-            ImVec2 ws = ImGui::GetWindowSize();
-            _pillPos = wp;
-            _toggleHitRect = CGRectMake(wp.x, wp.y, ws.x, ws.y);
-        }
-        ImGui::End();
-        ImGui::PopStyleVar(2);
-
-        // 2. Expanded Tabbed ImGui Menu
-        if (_expanded) {
-            const float winW = fminf(360.0f, (float)bsz.width - 24.0f);
-            const float winH = fminf(330.0f, (float)bsz.height - 36.0f);
-            ImGui::SetNextWindowPos(ImVec2(((float)bsz.width - winW) * 0.5f, ((float)bsz.height - winH) * 0.5f),
-                                    ImGuiCond_FirstUseEver);
-            ImGui::SetNextWindowSize(ImVec2(winW, winH), ImGuiCond_FirstUseEver);
+            ImGui::End();
+            ImGui::PopStyleVar(2);
+        } else {
+            // Expanded tabbed ImGui menu filling this bounded CAMetalLayer.
+            ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f), ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2((float)bsz.width, (float)bsz.height), ImGuiCond_Always);
 
             bool openFlag = true;
-            ImGuiWindowFlags menuFlags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
+            ImGuiWindowFlags menuFlags = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
+                                         ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
             if (ImGui::Begin("DARKPUBG  |  ImGui Metal", &openFlag, menuFlags)) {
                 const bool en = (g_pubgLanguage == 1);
                 if (ImGui::BeginTabBar("##DSMenuTabs")) {
@@ -1023,21 +1086,11 @@ static bool ds_imgui_toggle_pref(const char *label, BOOL *flag, NSString *key) {
                     }
                     ImGui::EndTabBar();
                 }
-
-                ImVec2 wp = ImGui::GetWindowPos();
-                ImVec2 ws = ImGui::GetWindowSize();
-                _panelHitRect = CGRectMake(wp.x, wp.y, ws.x, ws.y);
             }
             ImGui::End();
             if (!openFlag) {
-                _expanded = NO;
-                g_hostedMenuExpanded = NO;
-                _panelHitRect = CGRectZero;
-                _needsRedraw = YES;
-                _idleFramesRemaining = 4;
+                shouldCollapse = YES;
             }
-        } else {
-            _panelHitRect = CGRectZero;
         }
 
         ImGui::Render();
@@ -1048,6 +1101,9 @@ static bool ds_imgui_toggle_pref(const char *label, BOOL *flag, NSString *key) {
         [cb presentDrawable:drawable];
         [cb commit];
         _imgui.clearedTransparent = false;
+        if (shouldCollapse) {
+            self.expanded = NO;
+        }
     }
 }
 

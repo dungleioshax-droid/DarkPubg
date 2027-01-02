@@ -559,11 +559,7 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     DSImGuiMenuView *mv = [g_hostedMenuViewController imguiMenuView];
     if (!mv || mv.hidden) return nil;
     CGPoint ptInMenu = [self convertPoint:point toView:mv];
-    if (CGRectContainsPoint(CGRectInset(mv.toggleHitRect, -10.0, -10.0), ptInMenu)) {
-        return mv;
-    }
-    if (g_hostedMenuExpanded && !CGRectIsEmpty(mv.panelHitRect) &&
-        CGRectContainsPoint(CGRectInset(mv.panelHitRect, -4.0, -4.0), ptInMenu)) {
+    if (CGRectContainsPoint(mv.bounds, ptInMenu)) {
         return mv;
     }
     return nil;
@@ -591,8 +587,7 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     _contentView.backgroundColor = UIColor.clearColor;
     [self.view addSubview:_contentView];
 
-    _menuView = [[DSImGuiMenuView alloc] initWithFrame:_contentView.bounds];
-    _menuView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _menuView = [[DSImGuiMenuView alloc] initWithFrame:CGRectMake(14.0, 52.0, 118.0, 36.0)];
     [_contentView addSubview:_menuView];
 
     [self dsApplyOrientation];
@@ -664,7 +659,7 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
             _contentView.transform = CGAffineTransformIdentity;
         }
         if (_menuView) {
-            _menuView.frame = _contentView.bounds;
+            [_menuView syncFrameToSuperview];
         }
     };
 
