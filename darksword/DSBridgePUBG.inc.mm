@@ -2184,6 +2184,26 @@ static void ds_pubg_get_total_counts(int *outEnemies, int *outBots) {
     os_unfair_lock_unlock(&g_dspubgSnapshotLock);
 }
 
+static void ds_pubg_copy_debug_status(char *outBuf, size_t outCap) {
+    if (!outBuf || outCap == 0) return;
+    int pCnt = 0, iCnt = 0, tEn = 0, tBot = 0;
+    os_unfair_lock_lock(&g_dspubgSnapshotLock);
+    pCnt = g_dspubgPlayerCount;
+    iCnt = g_dspubgItemCount;
+    tEn = g_dspubgTotalEnemies;
+    tBot = g_dspubgTotalBots;
+    os_unfair_lock_unlock(&g_dspubgSnapshotLock);
+    snprintf(outBuf, outCap,
+             "PID:%u B:%d W:%d GN:%d M:%d Act:%d P:%d(%d/%d) It:%d",
+             (unsigned)g_dspubgPid,
+             g_dspubgBase ? 1 : 0,
+             g_dspubgCachedWorld ? 1 : 0,
+             (g_dspubgGNames && g_dspubgNamesCalibrated) ? 1 : 0,
+             g_dspubgActiveMatch.load(std::memory_order_acquire) ? 1 : 0,
+             g_dspubgLastActorsCount,
+             pCnt, tEn, tBot, iCnt);
+}
+
 static bool ds_pubg_has_render_source(void) {
     return g_dspubgTargetActive.load(std::memory_order_acquire);
 }
@@ -2832,6 +2852,7 @@ static void ds_pubg_tick_impl(void) {
             if (vp) {
                 world = ds_pubg_read_ptr(vp + kDSPUBGViewportWorldOffset);
                 if (!world) world = ds_pubg_read_ptr(vp + 0x80ULL);
+                if (!world) world = ds_pubg_read_ptr(vp + 0x70ULL);
             }
         }
     }

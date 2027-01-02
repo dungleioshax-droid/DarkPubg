@@ -898,6 +898,7 @@ static bool ds_imgui_toggle_pref(const char *label, BOOL *flag, NSString *key) {
 
 @implementation DSImGuiMenuView {
     DSImGuiSoftCanvas _imgui;
+    int _activeTab;
     CGPoint _pillOrigin;
     BOOL _pillOriginSet;
     CGPoint _panelOrigin;
@@ -977,7 +978,7 @@ static const CGFloat kDSPillH = 36.0;
     _touchStartInSuper = self.superview ? [t locationInView:self.superview] : pt;
     _originAtDragStart = _expanded ? _panelOrigin : _pillOrigin;
     _draggingView = NO;
-    _dragTitleBar = (_expanded && pt.y <= 30.0 && pt.x < CGRectGetWidth(self.bounds) - 34.0);
+    _dragTitleBar = (_expanded && pt.y <= 24.0 && pt.x < CGRectGetWidth(self.bounds) - 34.0);
 
     if (!_expanded || _dragTitleBar) {
         return;
@@ -987,6 +988,7 @@ static const CGFloat kDSPillH = 36.0;
     ImGuiIO &io = ImGui::GetIO();
     io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
     io.AddMousePosEvent((float)pt.x, (float)pt.y);
+    [self renderMenuNow]; // Hover pre-frame so ImGui v1.93 registers press on first tap
     io.AddMouseButtonEvent(0, true);
     [self renderMenuNow];
 }
@@ -1099,8 +1101,40 @@ static const CGFloat kDSPillH = 36.0;
                                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
         if (ImGui::Begin("DARKPUBG  |  ImGui", &openFlag, menuFlags)) {
             const bool en = (g_pubgLanguage == 1);
-            if (ImGui::BeginTabBar("##DSMenuTabs")) {
-                if (ImGui::BeginTabItem(en ? "ESP" : "HIEN DICH")) {
+
+            // Explicit 3-button tab row (100% reliable on touchscreen)
+            const float availW = ImGui::GetContentRegionAvail().x;
+            const float tabGap = 6.0f;
+            const float tabW = (availW - tabGap * 2.0f) / 3.0f;
+            const char *tabLabels[3] = {
+                en ? "ESP" : "HIEN DICH",
+                en ? "ITEMS" : "VAT PHAM",
+                en ? "SETTINGS" : "CAI DAT"
+            };
+            for (int ti = 0; ti < 3; ti++) {
+                if (ti > 0) ImGui::SameLine(0.0f, tabGap);
+                bool active = (_activeTab == ti);
+                if (active) {
+                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.52f, 0.94f, 1.00f));
+                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.58f, 0.98f, 1.00f));
+                }
+                if (ImGui::Button(tabLabels[ti], ImVec2(tabW, 26.0f))) {
+                    _activeTab = ti;
+                }
+                if (active) {
+                    ImGui::PopStyleColor(2);
+                }
+            }
+            ImGui::Separator();
+
+            // Live compact status line so target/match/count state is always visible
+            char dbgBuf[128] = {};
+            ds_pubg_copy_debug_status(dbgBuf, sizeof(dbgBuf));
+            ImGui::TextColored(ImVec4(0.55f, 0.85f, 1.00f, 1.00f), "%s", dbgBuf);
+            ImGui::Separator();
+
+            if (ImGui::BeginChild("##DSTabBody", ImVec2(0.0f, 0.0f), false)) {
+                if (_activeTab == 0) {
                     bool espOn = ds_hosted_esp_enabled();
                     if (ImGui::Checkbox(en ? "Enable ESP" : "Bat ESP", &espOn)) {
                         ds_hosted_esp_set_enabled(espOn);
@@ -1152,10 +1186,7 @@ static const CGFloat kDSPillH = 36.0;
                     if (ImGui::Button(en ? "Reset All Defaults" : "Khoi Phuc Mac Dinh", ImVec2(-1.0f, 28.0f))) {
                         ds_imgui_reset_all_pubg_settings();
                     }
-                    ImGui::EndTabItem();
-                }
-
-                if (ImGui::BeginTabItem(en ? "ITEMS" : "VAT PHAM")) {
+                } else if (_activeTab == 1) {
                     if (ImGui::BeginTable("##ItemsGrid", 2, ImGuiTableFlags_SizingStretchSame)) {
                         ImGui::TableNextColumn();
                         ds_imgui_toggle_pref(en ? "Vehicles" : "Xe Co", &g_pubgEspVehicle, @"pubg_vehicle");
@@ -1196,10 +1227,7 @@ static const CGFloat kDSPillH = 36.0;
                     if (ImGui::SliderFloat(en ? "Item Dist (m)" : "Tam Do (m)", &g_pubgItemMaxDistance, 30.0f, 300.0f, "%.0f m")) {
                         [NSUserDefaults.standardUserDefaults setFloat:g_pubgItemMaxDistance forKey:@"pubg_item_dist"];
                     }
-                    ImGui::EndTabItem();
-                }
-
-                if (ImGui::BeginTabItem(en ? "SETTINGS" : "CAI DAT")) {
+                } else {
                     ImGui::TextUnformatted(en ? "Language / Ngon Ngu:" : "Ngon Ngu / Language:");
                     if (ImGui::RadioButton("Tieng Viet", g_pubgLanguage == 0)) {
                         g_pubgLanguage = 0;
@@ -1219,10 +1247,9 @@ static const CGFloat kDSPillH = 36.0;
                                 ds_pubg_has_render_source() ? "Attached" : "Waiting",
                                 ds_pubg_has_active_match() ? "Active" : "Lobby/Idle");
                     ImGui::Text("Around: %d Players, %d Bots", te, tb);
-                    ImGui::EndTabItem();
                 }
-                ImGui::EndTabBar();
             }
+            ImGui::EndChild();
         }
         ImGui::End();
         if (!openFlag) {

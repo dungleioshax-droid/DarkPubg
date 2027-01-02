@@ -1138,6 +1138,7 @@ static int ds_pubg_copy_projected_items(DSPUBGProjectedItem out[kDSPUBGMaxItems]
 static int ds_pubg_copy_projected_grenades(DSPUBGProjectedGrenade out[kDSPUBGMaxGrenades],
                                            uint64_t *epochOut);
 static void ds_pubg_get_total_counts(int *outEnemies, int *outBots);
+static void ds_pubg_copy_debug_status(char *outBuf, size_t outCap);
 static void ds_pubg_overlay_reset(void);
 
 #include "DSBridgeESP.inc.mm"
