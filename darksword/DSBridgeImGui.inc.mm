@@ -859,11 +859,14 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
 
         if (showHp && g_pubgEspHealthStyle == 0) {
             const float barW = 2.6f;
-            const float barH = 40.0f;
-            const float barX = centerX - 22.0f;
-            const float midY = (topY + bottomY) * 0.5f;
-            const float barTop = midY - barH * 0.5f;
+            const float barTop = topY;
+            const float barBot = bottomY;
+            const float barH = fmaxf(barBot - barTop, 14.0f);
+            const float barX = p.screenX - 6.0f;
             const float fillH = barH * hpRatio;
+            dl->AddRectFilled(ImVec2(barX - 1.0f, barTop - 1.0f),
+                              ImVec2(barX + barW + 1.0f, barTop + barH + 1.0f),
+                              IM_COL32(10, 10, 10, 210), 0.0f);
             if (fillH > 0.5f) {
                 dl->AddRectFilled(ImVec2(barX, barTop + (barH - fillH)),
                                   ImVec2(barX + barW, barTop + barH), hpCol, 0.0f);
@@ -1060,8 +1063,8 @@ static void ds_imgui_color_preview_row(const char *label, float labelW, int r, i
     double _lastStatusRenderAt;
 }
 
-static const CGFloat kDSPillW = 118.0;
-static const CGFloat kDSPillH = 36.0;
+static const CGFloat kDSPillW = 96.0;
+static const CGFloat kDSPillH = 30.0;
 
 - (instancetype)initWithFrame:(CGRect)frame {
     (void)frame;

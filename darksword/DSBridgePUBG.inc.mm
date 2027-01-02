@@ -169,8 +169,10 @@ static inline bool ds_pubg_is_pet_name(const char *name) {
 static inline bool ds_pubg_is_training_target_name(const char *name) {
     static const char *const kTargetTokens[] = {
         "ModelTarget", "TrainingTarget", "TrainingDummy", "TargetDummy",
-        "ShootTarget", "PracticeTarget", "MoveTarget", "RangeTarget",
-        "HumanTarget", "Target_"
+        "ShootTarget", "ShootingTarget", "PracticeTarget", "MoveTarget",
+        "RangeTarget", "HumanTarget", "ArmorTarget", "TestTarget",
+        "CharacterTarget", "TargetMan", "TargetHuman", "TargetLv",
+        "BP_Target", "Target_", "Dummy"
     };
     return ds_pubg_contains_any(name, kTargetTokens, sizeof(kTargetTokens) / sizeof(kTargetTokens[0]), true);
 }
@@ -188,7 +190,7 @@ static inline bool ds_pubg_is_scenery_name(const char *name) {
         "Wind", "Emitter", "Shell", "Cartridge", "Trace", "Lobby", "MainCity",
         "Preview", "Avatar", "PetAvatar", "LobbyModel", "DefaultPhysicsVolume",
         "Spawner", "SpawnPoint", "SpawnPad", "Terminal", "Station", "Manager",
-        "Stand", "Table", "Board", "Target", "Guide", "Button", "Widget",
+        "Stand", "Table", "Board", "Guide", "Button", "Widget",
         "UI_", "_UI", "SeatComponent", "WheelComponent"
     };
     return ds_pubg_contains_any(name, kSceneryTokens, sizeof(kSceneryTokens) / sizeof(kSceneryTokens[0]), false);
@@ -2018,7 +2020,11 @@ static bool ds_pubg_cam_basis_project(const DSPUBGCamBasis &b, DSPUBGVector worl
 
 static bool ds_pubg_read_c2w(uint64_t meshComp, const DSPUBGVector &rootLoc, float halfH, uint8_t *outC2W) {
     if (!meshComp || !ds_pubg_valid(meshComp) || !outC2W) return false;
-    static const uint32_t kCandidates[] = { 0x210, 0x208, 0x200, 0x220, 0x218 };
+    static const uint32_t kCandidates[] = {
+        0x210, 0x200, 0x1D0, 0x1E0, 0x1F0, 0x1C0,
+        0x208, 0x218, 0x220, 0x230, 0x240, 0x250, 0x260,
+        0x1B0, 0x1A0, 0x190, 0x180
+    };
     static uint32_t s_cachedC2WOff = 0;
 
     auto testCandidate = [&](uint32_t off) -> bool {
@@ -4636,13 +4642,9 @@ static void ds_pubg_tick_impl(void) {
                 s_sublevelCursor = 1;
             }
             if (s_cachedWorldLevelCount > 1) {
-                uint32_t subCount = s_cachedWorldLevelCount - 1;
-                uint32_t batch = subCount < 4 ? subCount : 4;
-                for (uint32_t b = 0; b < batch; b++) {
-                    uint32_t li = 1 + ((s_sublevelCursor - 1 + b) % subCount);
+                for (uint32_t li = 1; li < s_cachedWorldLevelCount; li++) {
                     collectActorsFromLevel(s_cachedWorldLevels[li], false);
                 }
-                s_sublevelCursor = 1 + ((s_sublevelCursor - 1 + batch) % subCount);
             }
         }
         s_cachedLootCount = 0;
