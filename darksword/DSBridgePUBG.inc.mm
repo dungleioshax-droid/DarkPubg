@@ -71,6 +71,9 @@ static int g_dspubgLastBotCount = 0;
 static uint32_t g_dspubgLastBoneOff = 0;
 static uint64_t g_dspubgCachedCameraMgr = 0;
 static uint64_t g_dspubgCachedCameraPovOff = 0;
+static uint64_t g_dspubgRootCompOff = kDSPUBGActorRootComponentOffset;
+static uint64_t g_dspubgRelLocOff = kDSPUBGSceneCompRelativeLocOffset;
+static bool g_dspubgRootCalibrated = false;
 static int g_dspubgDbgPC = 0;
 static int g_dspubgDbgLP = 0;
 static int g_dspubgDbgCam = 0;
@@ -2201,16 +2204,16 @@ static void ds_pubg_copy_debug_status(char *outBuf, size_t outCap) {
     tBot = g_dspubgTotalBots;
     os_unfair_lock_unlock(&g_dspubgSnapshotLock);
     snprintf(outBuf, outCap,
-             "PID:%u M:%d Act:%d PC:%d LP:%d Cam:%d(%.0f,%.0f) P:%d(%d/%d) It:%d",
-             (unsigned)g_dspubgPid,
+             "M:%d Act:%d(0x%llx) C:%d(%.0f,%.0f) R:%llx/%llx P:%d/%d It:%d",
              g_dspubgActiveMatch.load(std::memory_order_acquire) ? 1 : 0,
              g_dspubgLastActorsCount,
-             g_dspubgDbgPC,
-             g_dspubgDbgLP,
+             (unsigned long long)g_dspubgLevelActorsOff,
              g_dspubgDbgCam,
              g_dspubgDbgCamX * 0.01f,
              g_dspubgDbgCamY * 0.01f,
-             pCnt, tEn, tBot, iCnt);
+             (unsigned long long)g_dspubgRootCompOff,
+             (unsigned long long)g_dspubgRelLocOff,
+             pCnt, tEn + tBot, iCnt);
 }
 
 static bool ds_pubg_has_render_source(void) {
@@ -2276,6 +2279,7 @@ static void ds_pubg_reset_match_caches(void) {
     g_dspubgLevelActorsOff = 0;
     g_dspubgCachedCameraMgr = 0;
     g_dspubgCachedCameraPovOff = 0;
+    g_dspubgRootCalibrated = false;
     s_cachedWorldLevelCount = 0;
     s_sublevelCursor = 1;
     ds_pubg_smart_reset();
@@ -2324,9 +2328,12 @@ static int ds_pubg_actor_array_score(uint64_t arr, uint64_t &outData, uint32_t &
     if (!data || count == 0) return 0;
 
     const uint32_t probe = count < 96 ? count : 96;
+    const uint32_t step = (count > probe) ? (count / probe) : 1;
     int score = 0;
     int validObjects = 0;
-    for (uint32_t i = 0; i < probe; i++) {
+    for (uint32_t p = 0; p < probe; p++) {
+        uint32_t i = p * step;
+        if (i >= count) break;
         uint64_t a = ds_pubg_read_ptr(data + (uint64_t)i * sizeof(uint64_t));
         if (!a) continue;
         if (!ds_pubg_valid(a)) return 0;
@@ -2503,13 +2510,13 @@ static bool ds_pubg_read_world_loc(uint64_t rootComp, DSPUBGVector &outLoc, bool
     if (!rootComp || !ds_pubg_valid(rootComp)) return false;
 
     DSPUBGVector relLoc = {};
-    bool haveRel = ds_pubg_read(rootComp + kDSPUBGSceneCompRelativeLocOffset, &relLoc, sizeof(relLoc));
+    bool haveRel = ds_pubg_read(rootComp + g_dspubgRelLocOff, &relLoc, sizeof(relLoc));
     if (haveRel) {
         if (includeAttachParent) {
             uint64_t parent = ds_pubg_read_ptr(rootComp + kDSPUBGSceneCompAttachedParentOffset);
             if (parent && ds_pubg_valid(parent)) {
                 DSPUBGVector parentLoc = {};
-                if (ds_pubg_read(parent + kDSPUBGSceneCompRelativeLocOffset, &parentLoc, sizeof(parentLoc))) {
+                if (ds_pubg_read(parent + g_dspubgRelLocOff, &parentLoc, sizeof(parentLoc))) {
                     relLoc.X += parentLoc.X;
                     relLoc.Y += parentLoc.Y;
                     relLoc.Z += parentLoc.Z;
@@ -3095,6 +3102,39 @@ static void ds_pubg_tick_impl(void) {
     g_dspubgDbgCamY = camLoc.Y;
     (void)camAspect;
 
+    // Auto-calibrate RootComponent & RelativeLocation offsets against camLoc using localPawn
+    if (camOk && localPawn && ds_pubg_valid(localPawn) && !g_dspubgRootCalibrated) {
+        auto locMatchesCam = [&](const DSPUBGVector &v) -> bool {
+            if (!isfinite(v.X) || !isfinite(v.Y) || !isfinite(v.Z)) return false;
+            float dx = (v.X - camLoc.X) * 0.01f;
+            float dy = (v.Y - camLoc.Y) * 0.01f;
+            float dz = (v.Z - camLoc.Z) * 0.01f;
+            return (dx * dx + dy * dy + dz * dz) <= (25.0f * 25.0f);
+        };
+        uint64_t curRc = ds_pubg_read_ptr(localPawn + g_dspubgRootCompOff);
+        DSPUBGVector curLoc = {};
+        if (curRc && ds_pubg_read(curRc + g_dspubgRelLocOff, &curLoc, sizeof(curLoc)) && locMatchesCam(curLoc)) {
+            g_dspubgRootCalibrated = true;
+        } else {
+            for (uint64_t rcOff = 0x130ULL; rcOff <= 0x260ULL && !g_dspubgRootCalibrated; rcOff += 0x8ULL) {
+                uint64_t rc = ds_pubg_read_ptr(localPawn + rcOff);
+                if (!rc || !ds_pubg_valid(rc)) continue;
+                uint8_t rcBuf[0x180];
+                if (!ds_pubg_read(rc + 0x100ULL, rcBuf, sizeof(rcBuf))) continue;
+                for (uint64_t rl = 0; rl + 12 <= sizeof(rcBuf); rl += 4) {
+                    DSPUBGVector cand = {};
+                    memcpy(&cand, rcBuf + rl, sizeof(cand));
+                    if (locMatchesCam(cand)) {
+                        g_dspubgRootCompOff = rcOff;
+                        g_dspubgRelLocOff = 0x100ULL + rl;
+                        g_dspubgRootCalibrated = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
     if (camFOV < 10.0f || camFOV > 170.0f) camFOV = 90.0f;
 
     int32_t localTeamId = -1;
@@ -3238,7 +3278,7 @@ static void ds_pubg_tick_impl(void) {
             }
         }
 
-        uint64_t rootComp = (cacheValid && cEntry.rootComp) ? cEntry.rootComp : ds_pubg_read_ptr(pawn + kDSPUBGActorRootComponentOffset);
+        uint64_t rootComp = (cacheValid && cEntry.rootComp) ? cEntry.rootComp : ds_pubg_read_ptr(pawn + g_dspubgRootCompOff);
         if (!rootComp) rootComp = ds_pubg_read_ptr(pawn + 0x180ULL);
         if (!rootComp || !ds_pubg_valid(rootComp)) return false;
 
@@ -4236,7 +4276,7 @@ static void ds_pubg_tick_impl(void) {
         }
 
         DSPUBGVector rootLoc = {};
-        uint64_t rootComp = (itemCacheValid && cEntry.rootComp) ? cEntry.rootComp : ds_pubg_read_ptr(actor + kDSPUBGActorRootComponentOffset);
+        uint64_t rootComp = (itemCacheValid && cEntry.rootComp) ? cEntry.rootComp : ds_pubg_read_ptr(actor + g_dspubgRootCompOff);
         if (!rootComp || !ds_pubg_valid(rootComp)) {
             rootComp = ds_pubg_read_ptr(actor + 0x180ULL);
         }
