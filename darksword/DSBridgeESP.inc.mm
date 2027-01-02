@@ -981,8 +981,14 @@ static void ds_hosted_apply_orientation(UIInterfaceOrientation orientation, doub
 #pragma mark - PUBG ESP render (Background-Safe Dear ImGui SoftCG)
 
 static DSImGuiSoftCanvas g_hostedESPImGui;
+static uint64_t g_hostedLastEspEpoch = 0;
+static uint64_t g_hostedLastItemEpoch = 0;
+static uint64_t g_hostedLastGrenadeEpoch = 0;
 
 static void ds_hosted_pubg_hide_all(void) {
+    g_hostedLastEspEpoch = 0;
+    g_hostedLastItemEpoch = 0;
+    g_hostedLastGrenadeEpoch = 0;
     if (g_hostedLayer && g_hostedLayer.contents != nil) {
         g_hostedLayer.contents = nil;
     }
@@ -1032,6 +1038,16 @@ static void ds_hosted_apply_pubg(void) {
             return;
         }
 
+        if (epoch == g_hostedLastEspEpoch &&
+            itemEpoch == g_hostedLastItemEpoch &&
+            grenadeEpoch == g_hostedLastGrenadeEpoch &&
+            g_hostedLayer.contents != nil) {
+            return;
+        }
+        g_hostedLastEspEpoch = epoch;
+        g_hostedLastItemEpoch = itemEpoch;
+        g_hostedLastGrenadeEpoch = grenadeEpoch;
+
         const float width = (float)CGRectGetWidth(g_hostedLayer.bounds);
         const float height = (float)CGRectGetHeight(g_hostedLayer.bounds);
         if (width < 4.0f || height < 4.0f) {
@@ -1039,7 +1055,7 @@ static void ds_hosted_apply_pubg(void) {
             return;
         }
 
-        if (!g_hostedESPImGui.ctx && !g_hostedESPImGui.init(1.5f, 12.0f)) return;
+        if (!g_hostedESPImGui.ctx && !g_hostedESPImGui.init(1.25f, 12.0f)) return;
         g_hostedESPImGui.beginFrame(width, height);
         ImDrawList *dl = ImGui::GetBackgroundDrawList();
         ds_imgui_draw_pubg_esp(dl, width, height,
@@ -1224,7 +1240,7 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
     g_hostedESPView = espView;
     g_hostedLayer = espView.layer;
     g_hostedLayer.contents = nil;
-    g_hostedESPImGui.init(1.5f, 12.0f);
+    g_hostedESPImGui.init(1.25f, 12.0f);
     ds_imgui_load_pubg_defaults_once();
 
     g_hostedLayerReady.store(true, std::memory_order_release);

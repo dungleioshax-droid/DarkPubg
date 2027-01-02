@@ -13,7 +13,7 @@
 #pragma mark - Persistent PUBG Defaults Loader
 
 static int g_pubgEspHealthStyle = 0;    // 0 = Vertical bar (left of enemy), 1 = Text ("HP: 100" below name)
-static int g_pubgEspSkelColorMode = 0;  // 0 = By team color, 1 = Solid white
+static int g_pubgEspSkelColorMode = 1;  // 0 = By team color, 1 = Solid white (default)
 
 static void ds_imgui_load_pubg_defaults_once(void) {
     static dispatch_once_t s_once;
@@ -93,7 +93,7 @@ static void ds_imgui_reset_all_pubg_settings(void) {
     g_pubgItemMaxDistance = 150.0f;
     g_pubgEspThickness = 1.5f;
     g_pubgEspHealthStyle = 0;
-    g_pubgEspSkelColorMode = 0;
+    g_pubgEspSkelColorMode = 1;
 
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
     [d setBool:YES forKey:@"pubg_box"];
@@ -130,52 +130,52 @@ static void ds_imgui_reset_all_pubg_settings(void) {
 
 static void ds_imgui_apply_dark_style(ImGuiStyle &s) {
     ImGui::StyleColorsDark(&s);
-    s.WindowRounding = 6.0f;
-    s.ChildRounding = 4.0f;
-    s.FrameRounding = 2.0f;
-    s.GrabRounding = 1.0f;
-    s.PopupRounding = 4.0f;
-    s.ScrollbarRounding = 4.0f;
-    s.TabRounding = 3.0f;
+    s.WindowRounding = 5.0f;
+    s.ChildRounding = 3.0f;
+    s.FrameRounding = 0.0f;
+    s.GrabRounding = 0.0f;
+    s.PopupRounding = 3.0f;
+    s.ScrollbarRounding = 3.0f;
+    s.TabRounding = 2.0f;
     s.WindowBorderSize = 1.0f;
     s.ChildBorderSize = 1.0f;
     s.FrameBorderSize = 0.0f;
     s.WindowTitleAlign = ImVec2(0.5f, 0.5f);
-    s.WindowPadding = ImVec2(6.0f, 6.0f);
-    s.FramePadding = ImVec2(5.0f, 3.0f);
-    s.ItemSpacing = ImVec2(5.0f, 4.0f);
+    s.WindowPadding = ImVec2(7.0f, 6.0f);
+    s.FramePadding = ImVec2(6.0f, 4.0f);
+    s.ItemSpacing = ImVec2(6.0f, 5.0f);
     s.TouchExtraPadding = ImVec2(2.0f, 2.0f);
-    s.ScrollbarSize = 9.0f;
-    s.GrabMinSize = 9.0f;
+    s.ScrollbarSize = 8.0f;
+    s.GrabMinSize = 8.0f;
 
     ImVec4 *c = s.Colors;
     c[ImGuiCol_WindowBg]         = ImVec4(0.08f, 0.08f, 0.08f, 0.88f);
-    c[ImGuiCol_ChildBg]          = ImVec4(0.06f, 0.06f, 0.06f, 0.55f);
-    c[ImGuiCol_PopupBg]          = ImVec4(0.10f, 0.10f, 0.10f, 0.94f);
-    c[ImGuiCol_Border]           = ImVec4(0.30f, 0.30f, 0.30f, 0.85f);
+    c[ImGuiCol_ChildBg]          = ImVec4(0.05f, 0.05f, 0.05f, 0.50f);
+    c[ImGuiCol_PopupBg]          = ImVec4(0.11f, 0.11f, 0.11f, 0.95f);
+    c[ImGuiCol_Border]           = ImVec4(0.32f, 0.32f, 0.32f, 0.85f);
     c[ImGuiCol_BorderShadow]     = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
-    c[ImGuiCol_TitleBg]          = ImVec4(0.18f, 0.18f, 0.18f, 0.96f);
-    c[ImGuiCol_TitleBgActive]    = ImVec4(0.18f, 0.18f, 0.18f, 0.98f);
-    c[ImGuiCol_TitleBgCollapsed] = ImVec4(0.14f, 0.14f, 0.14f, 0.90f);
-    c[ImGuiCol_FrameBg]          = ImVec4(0.24f, 0.24f, 0.24f, 0.92f);
-    c[ImGuiCol_FrameBgHovered]   = ImVec4(0.30f, 0.30f, 0.30f, 0.96f);
+    c[ImGuiCol_TitleBg]          = ImVec4(0.19f, 0.19f, 0.19f, 0.96f);
+    c[ImGuiCol_TitleBgActive]    = ImVec4(0.19f, 0.19f, 0.19f, 0.98f);
+    c[ImGuiCol_TitleBgCollapsed] = ImVec4(0.15f, 0.15f, 0.15f, 0.90f);
+    c[ImGuiCol_FrameBg]          = ImVec4(0.25f, 0.25f, 0.25f, 0.95f);
+    c[ImGuiCol_FrameBgHovered]   = ImVec4(0.31f, 0.31f, 0.31f, 0.98f);
     c[ImGuiCol_FrameBgActive]    = ImVec4(0.36f, 0.36f, 0.36f, 1.00f);
     c[ImGuiCol_CheckMark]        = ImVec4(1.00f, 1.00f, 1.00f, 1.00f);
-    c[ImGuiCol_SliderGrab]       = ImVec4(0.24f, 0.52f, 0.94f, 1.00f);
-    c[ImGuiCol_SliderGrabActive] = ImVec4(0.32f, 0.60f, 1.00f, 1.00f);
-    c[ImGuiCol_Button]           = ImVec4(0.24f, 0.24f, 0.24f, 0.94f);
-    c[ImGuiCol_ButtonHovered]    = ImVec4(0.32f, 0.32f, 0.32f, 0.98f);
+    c[ImGuiCol_SliderGrab]       = ImVec4(0.22f, 0.50f, 0.95f, 1.00f);
+    c[ImGuiCol_SliderGrabActive] = ImVec4(0.30f, 0.58f, 1.00f, 1.00f);
+    c[ImGuiCol_Button]           = ImVec4(0.25f, 0.25f, 0.25f, 0.96f);
+    c[ImGuiCol_ButtonHovered]    = ImVec4(0.33f, 0.33f, 0.33f, 0.98f);
     c[ImGuiCol_ButtonActive]     = ImVec4(0.42f, 0.42f, 0.42f, 1.00f);
-    c[ImGuiCol_Tab]              = ImVec4(0.18f, 0.18f, 0.18f, 0.95f);
+    c[ImGuiCol_Tab]              = ImVec4(0.17f, 0.17f, 0.17f, 0.95f);
     c[ImGuiCol_TabHovered]       = ImVec4(0.35f, 0.35f, 0.35f, 0.98f);
-    c[ImGuiCol_TabSelected]      = ImVec4(0.45f, 0.45f, 0.45f, 0.98f);
-    c[ImGuiCol_Header]           = ImVec4(0.26f, 0.26f, 0.26f, 0.90f);
-    c[ImGuiCol_HeaderHovered]    = ImVec4(0.34f, 0.34f, 0.34f, 0.95f);
-    c[ImGuiCol_HeaderActive]     = ImVec4(0.42f, 0.42f, 0.42f, 1.00f);
-    c[ImGuiCol_Separator]        = ImVec4(0.30f, 0.30f, 0.30f, 0.75f);
-    c[ImGuiCol_ScrollbarBg]      = ImVec4(0.08f, 0.08f, 0.08f, 0.60f);
-    c[ImGuiCol_ScrollbarGrab]    = ImVec4(0.32f, 0.32f, 0.32f, 0.90f);
-    c[ImGuiCol_Text]             = ImVec4(0.94f, 0.94f, 0.94f, 1.00f);
+    c[ImGuiCol_TabSelected]      = ImVec4(0.47f, 0.47f, 0.47f, 0.98f);
+    c[ImGuiCol_Header]           = ImVec4(0.28f, 0.28f, 0.28f, 0.92f);
+    c[ImGuiCol_HeaderHovered]    = ImVec4(0.36f, 0.36f, 0.36f, 0.96f);
+    c[ImGuiCol_HeaderActive]     = ImVec4(0.44f, 0.44f, 0.44f, 1.00f);
+    c[ImGuiCol_Separator]        = ImVec4(0.32f, 0.32f, 0.32f, 0.80f);
+    c[ImGuiCol_ScrollbarBg]      = ImVec4(0.08f, 0.08f, 0.08f, 0.55f);
+    c[ImGuiCol_ScrollbarGrab]    = ImVec4(0.35f, 0.35f, 0.35f, 0.92f);
+    c[ImGuiCol_Text]             = ImVec4(0.95f, 0.95f, 0.95f, 1.00f);
     c[ImGuiCol_TextDisabled]     = ImVec4(0.55f, 0.55f, 0.55f, 1.00f);
 }
 
@@ -189,7 +189,11 @@ struct DSImGuiSoftCanvas {
     uint32_t *pixels = nullptr;
     int bufW = 0;
     int bufH = 0;
-    float scale = 1.5f;
+    int prevDirtyMinY = 0;
+    int prevDirtyMaxY = -1;
+    int curDirtyMinY = 0x7FFFFFFF;
+    int curDirtyMaxY = -1;
+    float scale = 1.25f;
     float widthPt = 0.0f;
     float heightPt = 0.0f;
     double lastFrameTime = 0.0;
@@ -299,6 +303,10 @@ struct DSImGuiSoftCanvas {
         }
         bufW = targetW;
         bufH = targetH;
+        prevDirtyMinY = 0;
+        prevDirtyMaxY = -1;
+        curDirtyMinY = 0x7FFFFFFF;
+        curDirtyMaxY = -1;
         return true;
     }
 
@@ -380,6 +388,9 @@ struct DSImGuiSoftCanvas {
         if (maxY > clipMaxY) maxY = clipMaxY;
         if (minX > maxX || minY > maxY) return;
 
+        if (minY < curDirtyMinY) curDirtyMinY = minY;
+        if (maxY > curDirtyMaxY) curDirtyMaxY = maxY;
+
         bool flatColor = (a->col == b->col && a->col == c->col);
         bool flatUV = (!hasTex) ||
             (fabsf(a->uv.x - b->uv.x) < 1e-5f && fabsf(a->uv.x - c->uv.x) < 1e-5f &&
@@ -401,6 +412,68 @@ struct DSImGuiSoftCanvas {
             }
             if (al == 0u) return;
 
+            if (al >= 248u) {
+                const uint32_t packed = (255u << 24) | (r << 16) | (g << 8) | bl;
+                for (int py = minY; py <= maxY; py++) {
+                    float fy = (float)py + 0.5f;
+                    float fx = (float)minX + 0.5f;
+                    float e0 = dx12 * (fy - y1) - dy12 * (fx - x1);
+                    float e1 = dx20 * (fy - y2) - dy20 * (fx - x2);
+                    float e2 = dx01 * (fy - y0) - dy01 * (fx - x0);
+                    uint32_t *row = pixels + (size_t)py * (size_t)bufW;
+                    for (int px = minX; px <= maxX; px++) {
+                        if (e0 >= 0.0f && e1 >= 0.0f && e2 >= 0.0f) {
+                            row[px] = packed;
+                        }
+                        e0 -= dy12;
+                        e1 -= dy20;
+                        e2 -= dy01;
+                    }
+                }
+            } else {
+                const uint32_t invA = 255u - al;
+                const uint32_t pr = (r * al + 127u) / 255u;
+                const uint32_t pg = (g * al + 127u) / 255u;
+                const uint32_t pb = (bl * al + 127u) / 255u;
+                for (int py = minY; py <= maxY; py++) {
+                    float fy = (float)py + 0.5f;
+                    float fx = (float)minX + 0.5f;
+                    float e0 = dx12 * (fy - y1) - dy12 * (fx - x1);
+                    float e1 = dx20 * (fy - y2) - dy20 * (fx - x2);
+                    float e2 = dx01 * (fy - y0) - dy01 * (fx - x0);
+                    uint32_t *row = pixels + (size_t)py * (size_t)bufW;
+                    for (int px = minX; px <= maxX; px++) {
+                        if (e0 >= 0.0f && e1 >= 0.0f && e2 >= 0.0f) {
+                            uint32_t d = row[px];
+                            if (d == 0u) {
+                                row[px] = (al << 24) | (pr << 16) | (pg << 8) | pb;
+                            } else {
+                                uint32_t outB = pb + (((d & 0xFFu) * invA + 127u) / 255u);
+                                uint32_t outG = pg + ((((d >> 8) & 0xFFu) * invA + 127u) / 255u);
+                                uint32_t outR = pr + ((((d >> 16) & 0xFFu) * invA + 127u) / 255u);
+                                uint32_t outA = al + ((((d >> 24) & 0xFFu) * invA + 127u) / 255u);
+                                row[px] = ((outA > 255u ? 255u : outA) << 24) |
+                                          ((outR > 255u ? 255u : outR) << 16) |
+                                          ((outG > 255u ? 255u : outG) << 8) |
+                                          (outB > 255u ? 255u : outB);
+                            }
+                        }
+                        e0 -= dy12;
+                        e1 -= dy20;
+                        e2 -= dy01;
+                    }
+                }
+            }
+            return;
+        }
+
+        if (flatColor && hasTex) {
+            const uint32_t col = a->col;
+            const uint32_t rr = col & 0xFFu;
+            const uint32_t gg = (col >> 8) & 0xFFu;
+            const uint32_t bb = (col >> 16) & 0xFFu;
+            const uint32_t baseA = (col >> 24) & 0xFFu;
+            if (baseA == 0u) return;
             for (int py = minY; py <= maxY; py++) {
                 float fy = (float)py + 0.5f;
                 float fx = (float)minX + 0.5f;
@@ -410,7 +483,15 @@ struct DSImGuiSoftCanvas {
                 uint32_t *row = pixels + (size_t)py * (size_t)bufW;
                 for (int px = minX; px <= maxX; px++) {
                     if (e0 >= 0.0f && e1 >= 0.0f && e2 >= 0.0f) {
-                        blendPixel(row + px, r, g, bl, al);
+                        float w0 = e0 * invArea;
+                        float w1 = e1 * invArea;
+                        float w2 = 1.0f - w0 - w1;
+                        uint32_t ta = sampleAtlas(w0 * a->uv.x + w1 * b->uv.x + w2 * c->uv.x,
+                                                  w0 * a->uv.y + w1 * b->uv.y + w2 * c->uv.y);
+                        if (ta > 0u) {
+                            uint32_t aa = (baseA == 255u) ? ta : ((baseA * ta + 127u) / 255u);
+                            if (aa > 0u) blendPixel(row + px, rr, gg, bb, aa);
+                        }
                     }
                     e0 -= dy12;
                     e1 -= dy20;
@@ -483,7 +564,16 @@ struct DSImGuiSoftCanvas {
             atlasH = fonts->TexData->Height;
         }
 
-        memset(pixels, 0, (size_t)bufW * (size_t)bufH * sizeof(uint32_t));
+        if (prevDirtyMaxY >= prevDirtyMinY) {
+            int y0 = prevDirtyMinY < 0 ? 0 : prevDirtyMinY;
+            int y1 = prevDirtyMaxY >= bufH ? (bufH - 1) : prevDirtyMaxY;
+            if (y1 >= y0) {
+                memset(pixels + (size_t)y0 * (size_t)bufW, 0,
+                       (size_t)(y1 - y0 + 1) * (size_t)bufW * sizeof(uint32_t));
+            }
+        }
+        curDirtyMinY = 0x7FFFFFFF;
+        curDirtyMaxY = -1;
         ImVec2 clipOff = drawData->DisplayPos;
 
         for (int n = 0; n < drawData->CmdListsCount; n++) {
@@ -519,6 +609,9 @@ struct DSImGuiSoftCanvas {
                 }
             }
         }
+
+        prevDirtyMinY = curDirtyMinY;
+        prevDirtyMaxY = curDirtyMaxY;
 
         CGImageRef img = CGBitmapContextCreateImage(bitmapCtx);
         if (img) {
@@ -933,6 +1026,27 @@ static bool ds_imgui_toggle_pref(const char *label, BOOL *flag, NSString *key) {
 - (void)shutdownImGui;
 @end
 
+static void ds_imgui_color_preview_row(const char *label, float labelW, int r, int g, int b, int a) {
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(label);
+    ImGui::SameLine(labelW);
+    float avail = ImGui::GetContentRegionAvail().x;
+    float swatchW = 20.0f;
+    float gap = 4.0f;
+    float boxW = fmaxf((avail - swatchW - gap * 4.0f) * 0.25f, 36.0f);
+    char buf[16];
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.25f, 0.25f, 0.25f, 0.96f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.25f, 0.25f, 0.25f, 0.96f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.25f, 0.25f, 0.25f, 0.96f));
+    snprintf(buf, sizeof(buf), "R:%d", r); ImGui::Button(buf, ImVec2(boxW, 20.0f)); ImGui::SameLine(0.0f, gap);
+    snprintf(buf, sizeof(buf), "G:%d", g); ImGui::Button(buf, ImVec2(boxW, 20.0f)); ImGui::SameLine(0.0f, gap);
+    snprintf(buf, sizeof(buf), "B:%d", b); ImGui::Button(buf, ImVec2(boxW, 20.0f)); ImGui::SameLine(0.0f, gap);
+    snprintf(buf, sizeof(buf), "A:%d", a); ImGui::Button(buf, ImVec2(boxW, 20.0f)); ImGui::SameLine(0.0f, gap);
+    ImGui::PopStyleColor(3);
+    ImVec4 sw((float)r / 255.0f, (float)g / 255.0f, (float)b / 255.0f, (float)a / 255.0f);
+    ImGui::ColorButton("##Swatch", sw, ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoDragDrop, ImVec2(swatchW, 20.0f));
+}
+
 @implementation DSImGuiMenuView {
     DSImGuiSoftCanvas _imgui;
     int _activeTab;
@@ -1268,6 +1382,8 @@ static const CGFloat kDSPillH = 36.0;
                             if (_espVisualSubTab == 0) {
                                 ds_imgui_toggle_pref(en ? "Show nation enemy" : "Hiện quốc gia địch", &g_pubgEspFlag, @"pubg_flag");
                                 ds_imgui_toggle_pref(en ? "Show ID enemy" : "Hiện số team địch", &g_pubgEspTeam, @"pubg_team");
+                                ds_imgui_color_preview_row(en ? "Text color" : "Màu sắc chữ", labelW, 50, 195, 255, 255);
+                                ds_imgui_color_preview_row(en ? "Border color" : "Màu viền", labelW, 0, 0, 0, 255);
                                 ImGui::AlignTextToFramePadding();
                                 ImGui::TextUnformatted(en ? "Max dist" : "Khoảng cách");
                                 ImGui::SameLine(labelW);
@@ -1333,7 +1449,7 @@ static const CGFloat kDSPillH = 36.0;
                                     }
                                     ImGui::EndCombo();
                                 }
-                                ImGui::Spacing();
+                                ds_imgui_color_preview_row(en ? "Text color" : "Màu sắc chữ", labelW, 0, 255, 70, 255);
                                 ds_imgui_toggle_pref(en ? "Show health" : "Hiện máu địch", &g_pubgEspHealth, @"pubg_health");
                             } else {
                                 ds_imgui_toggle_pref(en ? "Show mini radar" : "Hiện radar", &g_pubgEspRadar, @"pubg_radar");
