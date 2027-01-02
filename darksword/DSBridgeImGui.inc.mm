@@ -1,37 +1,14 @@
-// DSBridgeImGui.inc.mm — Metal + Dear ImGui renderer for PUBG ESP overlay and Menu.
+// DSBridgeImGui.inc.mm — Background-safe Dear ImGui Software Renderer (CoreGraphics -> CALayer)
+// for PUBG ESP overlay and interactive Menu (DarkFF proven pattern).
 // Included by DSBridgeESP.inc.mm.
 
-#import <Metal/Metal.h>
-#import <QuartzCore/CAMetalLayer.h>
 #include <unistd.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <float.h>
+#include <algorithm>
 #include "imgui.h"
-#include "imgui_impl_metal.h"
-
-#pragma mark - Shared Metal Device & Queue
-
-static id<MTLDevice> ds_imgui_metal_device(void) {
-    static id<MTLDevice> s_device = nil;
-    static dispatch_once_t s_once;
-    dispatch_once(&s_once, ^{
-        s_device = MTLCreateSystemDefaultDevice();
-    });
-    return s_device;
-}
-
-static id<MTLCommandQueue> ds_imgui_metal_queue(void) {
-    static id<MTLCommandQueue> s_queue = nil;
-    static dispatch_once_t s_once;
-    dispatch_once(&s_once, ^{
-        id<MTLDevice> dev = ds_imgui_metal_device();
-        if (dev) {
-            s_queue = [dev newCommandQueue];
-        }
-    });
-    return s_queue;
-}
 
 #pragma mark - Persistent PUBG Defaults Loader
 
@@ -142,44 +119,9 @@ static void ds_imgui_reset_all_pubg_settings(void) {
     [d setFloat:g_pubgEspThickness forKey:@"pubg_thickness"];
 }
 
-#pragma mark - ImGui Style & Font Setup
+#pragma mark - Background-Safe Software Rasterizer (DSImGuiSoftCanvas)
 
-static void ds_imgui_configure_context(ImGuiContext *ctx, float fontSize) {
-    ImGui::SetCurrentContext(ctx);
-    ImGuiIO &io = ImGui::GetIO();
-    io.IniFilename = nullptr;
-    io.LogFilename = nullptr;
-    io.ConfigFlags |= ImGuiConfigFlags_IsTouchScreen;
-
-    // Load a crisp iOS system TTF with Vietnamese glyphs if readable, else default font.
-    static const char *const kFontPaths[] = {
-        "/System/Library/Fonts/Core/SFUI.ttf",
-        "/System/Library/Fonts/CoreUI/SFUI.ttf",
-        "/System/Library/Fonts/CoreAddition/Arial.ttf",
-        "/System/Library/Fonts/Core/Helvetica.ttc",
-        "/System/Library/Fonts/Core/HelveticaNeue.ttc",
-    };
-    bool loadedFont = false;
-    for (const char *path : kFontPaths) {
-        if (access(path, R_OK) == 0) {
-            ImFontConfig cfg;
-            cfg.OversampleH = 2;
-            cfg.OversampleV = 2;
-            cfg.PixelSnapH = true;
-            ImFont *f = io.Fonts->AddFontFromFileTTF(path, fontSize, &cfg, io.Fonts->GetGlyphRangesVietnamese());
-            if (f) {
-                loadedFont = true;
-                break;
-            }
-        }
-    }
-    if (!loadedFont) {
-        ImFontConfig cfg;
-        cfg.SizePixels = fontSize;
-        io.Fonts->AddFontDefault(&cfg);
-    }
-
-    ImGuiStyle &s = ImGui::GetStyle();
+static void ds_imgui_apply_dark_style(ImGuiStyle &s) {
     ImGui::StyleColorsDark(&s);
     s.WindowRounding = 12.0f;
     s.ChildRounding = 8.0f;
@@ -198,116 +140,375 @@ static void ds_imgui_configure_context(ImGuiContext *ctx, float fontSize) {
     s.GrabMinSize = 16.0f;
 
     ImVec4 *c = s.Colors;
-    c[ImGuiCol_WindowBg]        = ImVec4(0.06f, 0.08f, 0.12f, 0.90f);
-    c[ImGuiCol_ChildBg]         = ImVec4(0.08f, 0.10f, 0.15f, 0.65f);
-    c[ImGuiCol_Border]          = ImVec4(0.32f, 0.64f, 1.00f, 0.35f);
-    c[ImGuiCol_TitleBg]         = ImVec4(0.07f, 0.10f, 0.16f, 0.96f);
-    c[ImGuiCol_TitleBgActive]   = ImVec4(0.09f, 0.14f, 0.22f, 0.98f);
-    c[ImGuiCol_FrameBg]         = ImVec4(0.14f, 0.18f, 0.26f, 0.85f);
-    c[ImGuiCol_FrameBgHovered]  = ImVec4(0.20f, 0.28f, 0.40f, 0.95f);
-    c[ImGuiCol_FrameBgActive]   = ImVec4(0.24f, 0.48f, 0.88f, 0.95f);
-    c[ImGuiCol_CheckMark]       = ImVec4(0.20f, 0.85f, 1.00f, 1.00f);
-    c[ImGuiCol_SliderGrab]      = ImVec4(0.22f, 0.72f, 1.00f, 1.00f);
-    c[ImGuiCol_SliderGrabActive]= ImVec4(0.38f, 0.84f, 1.00f, 1.00f);
-    c[ImGuiCol_Button]          = ImVec4(0.14f, 0.20f, 0.30f, 0.92f);
-    c[ImGuiCol_ButtonHovered]   = ImVec4(0.20f, 0.34f, 0.54f, 0.96f);
-    c[ImGuiCol_ButtonActive]    = ImVec4(0.16f, 0.54f, 0.94f, 1.00f);
-    c[ImGuiCol_Tab]             = ImVec4(0.10f, 0.14f, 0.21f, 0.90f);
-    c[ImGuiCol_TabHovered]      = ImVec4(0.20f, 0.44f, 0.78f, 0.95f);
-    c[ImGuiCol_TabSelected]     = ImVec4(0.16f, 0.52f, 0.92f, 1.00f);
-    c[ImGuiCol_Header]          = ImVec4(0.16f, 0.44f, 0.78f, 0.75f);
-    c[ImGuiCol_HeaderHovered]   = ImVec4(0.22f, 0.54f, 0.92f, 0.88f);
-    c[ImGuiCol_HeaderActive]    = ImVec4(0.24f, 0.60f, 1.00f, 1.00f);
-    c[ImGuiCol_Text]            = ImVec4(0.95f, 0.97f, 1.00f, 1.00f);
+    c[ImGuiCol_WindowBg]         = ImVec4(0.06f, 0.08f, 0.12f, 0.92f);
+    c[ImGuiCol_ChildBg]          = ImVec4(0.08f, 0.10f, 0.15f, 0.65f);
+    c[ImGuiCol_Border]           = ImVec4(0.32f, 0.64f, 1.00f, 0.40f);
+    c[ImGuiCol_TitleBg]          = ImVec4(0.07f, 0.10f, 0.16f, 0.96f);
+    c[ImGuiCol_TitleBgActive]    = ImVec4(0.09f, 0.14f, 0.22f, 0.98f);
+    c[ImGuiCol_FrameBg]          = ImVec4(0.14f, 0.18f, 0.26f, 0.88f);
+    c[ImGuiCol_FrameBgHovered]   = ImVec4(0.20f, 0.28f, 0.40f, 0.95f);
+    c[ImGuiCol_FrameBgActive]    = ImVec4(0.24f, 0.48f, 0.88f, 0.95f);
+    c[ImGuiCol_CheckMark]        = ImVec4(0.20f, 0.85f, 1.00f, 1.00f);
+    c[ImGuiCol_SliderGrab]       = ImVec4(0.22f, 0.72f, 1.00f, 1.00f);
+    c[ImGuiCol_SliderGrabActive] = ImVec4(0.38f, 0.84f, 1.00f, 1.00f);
+    c[ImGuiCol_Button]           = ImVec4(0.14f, 0.20f, 0.30f, 0.94f);
+    c[ImGuiCol_ButtonHovered]    = ImVec4(0.20f, 0.34f, 0.54f, 0.96f);
+    c[ImGuiCol_ButtonActive]     = ImVec4(0.16f, 0.54f, 0.94f, 1.00f);
+    c[ImGuiCol_Tab]              = ImVec4(0.10f, 0.14f, 0.21f, 0.90f);
+    c[ImGuiCol_TabHovered]       = ImVec4(0.20f, 0.44f, 0.78f, 0.95f);
+    c[ImGuiCol_TabSelected]      = ImVec4(0.16f, 0.52f, 0.92f, 1.00f);
+    c[ImGuiCol_Header]           = ImVec4(0.16f, 0.44f, 0.78f, 0.75f);
+    c[ImGuiCol_HeaderHovered]    = ImVec4(0.22f, 0.54f, 0.92f, 0.88f);
+    c[ImGuiCol_HeaderActive]     = ImVec4(0.24f, 0.60f, 1.00f, 1.00f);
+    c[ImGuiCol_Text]             = ImVec4(0.95f, 0.97f, 1.00f, 1.00f);
 }
 
-#pragma mark - Metal Canvas View & ImGui Context Wrapper
-
-@interface DSMetalCanvasView : UIView
-@property (nonatomic, readonly) CAMetalLayer *metalLayer;
-@end
-
-@implementation DSMetalCanvasView
-+ (Class)layerClass {
-    return [CAMetalLayer class];
-}
-- (CAMetalLayer *)metalLayer {
-    return (CAMetalLayer *)self.layer;
-}
-- (void)configureMetalLayer {
-    self.opaque = NO;
-    self.backgroundColor = UIColor.clearColor;
-    CAMetalLayer *ml = self.metalLayer;
-    ml.device = ds_imgui_metal_device();
-    ml.pixelFormat = MTLPixelFormatBGRA8Unorm;
-    ml.framebufferOnly = YES;
-    ml.opaque = NO;
-    ml.contentsScale = UIScreen.mainScreen.scale;
-    ml.presentsWithTransaction = NO;
-}
-@end
-
-struct DSImGuiMetalState {
+struct DSImGuiSoftCanvas {
     ImGuiContext *ctx = nullptr;
-    double lastTime = 0.0;
-    bool initialized = false;
-    bool clearedTransparent = false;
+    unsigned char *atlasAlpha = nullptr;
+    int atlasW = 0;
+    int atlasH = 0;
+    CGColorSpaceRef colorSpace = nullptr;
+    CGContextRef bitmapCtx = nullptr;
+    uint32_t *pixels = nullptr;
+    int bufW = 0;
+    int bufH = 0;
+    float scale = 1.5f;
+    float widthPt = 0.0f;
+    float heightPt = 0.0f;
+    double lastFrameTime = 0.0;
 
-    bool ensureInit(float fontSize) {
-        if (initialized && ctx) return true;
-        id<MTLDevice> dev = ds_imgui_metal_device();
-        if (!dev) return false;
+    bool init(float renderScale, float fontSizePx) {
+        if (ctx) return true;
+        scale = renderScale;
         ctx = ImGui::CreateContext();
         if (!ctx) return false;
-        ds_imgui_configure_context(ctx, fontSize);
         ImGui::SetCurrentContext(ctx);
-        if (!ImGui_ImplMetal_Init(dev)) {
+        ImGuiIO &io = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.LogFilename = nullptr;
+        io.BackendPlatformName = "DarkPubg-iOS";
+        io.BackendRendererName = "DarkPubg-SoftCG";
+        io.ConfigFlags |= ImGuiConfigFlags_IsTouchScreen;
+        io.ConfigInputTrickleEventQueue = false;
+
+        ds_imgui_apply_dark_style(ImGui::GetStyle());
+
+        ImFontConfig cfg;
+        cfg.OversampleH = 2;
+        cfg.OversampleV = 2;
+        cfg.PixelSnapH = true;
+        cfg.RasterizerMultiply = 1.15f;
+
+        float nativePx = fontSizePx * scale;
+        static const char *const kSystemFonts[] = {
+            "/System/Library/Fonts/CoreUI/SFUI.ttf",
+            "/System/Library/Fonts/Core/SFUI.ttf",
+            "/System/Library/Fonts/Core/HelveticaNeue.ttc",
+            "/System/Library/Fonts/Core/Arial.ttf",
+            "/System/Library/Fonts/Core/PingFang.ttc",
+        };
+        ImFont *loadedFont = nullptr;
+        for (size_t i = 0; i < sizeof(kSystemFonts) / sizeof(kSystemFonts[0]); i++) {
+            if (access(kSystemFonts[i], R_OK) == 0) {
+                loadedFont = io.Fonts->AddFontFromFileTTF(
+                    kSystemFonts[i], nativePx, &cfg, io.Fonts->GetGlyphRangesVietnamese());
+                if (loadedFont) break;
+            }
+        }
+        if (!loadedFont) {
+            cfg.SizePixels = nativePx;
+            io.Fonts->AddFontDefault(&cfg);
+        }
+        io.FontGlobalScale = 1.0f / scale;
+        io.Fonts->GetTexDataAsAlpha8(&atlasAlpha, &atlasW, &atlasH);
+        io.Fonts->SetTexID((ImTextureID)(uintptr_t)1);
+
+        colorSpace = CGColorSpaceCreateDeviceRGB();
+        lastFrameTime = CACurrentMediaTime();
+        return (atlasAlpha != nullptr && atlasW > 0 && atlasH > 0 && colorSpace != nullptr);
+    }
+
+    void releaseBuffer() {
+        if (bitmapCtx) {
+            CGContextRelease(bitmapCtx);
+            bitmapCtx = nullptr;
+        }
+        if (pixels) {
+            free(pixels);
+            pixels = nullptr;
+        }
+        bufW = 0;
+        bufH = 0;
+    }
+
+    void destroy() {
+        releaseBuffer();
+        if (colorSpace) {
+            CGColorSpaceRelease(colorSpace);
+            colorSpace = nullptr;
+        }
+        if (ctx) {
             ImGui::DestroyContext(ctx);
             ctx = nullptr;
+        }
+        atlasAlpha = nullptr;
+        atlasW = 0;
+        atlasH = 0;
+    }
+
+    bool ensureSize(float wPt, float hPt) {
+        if (!isfinite(wPt) || !isfinite(hPt) || wPt < 4.0f || hPt < 4.0f) return false;
+        widthPt = wPt;
+        heightPt = hPt;
+        int targetW = (int)ceilf(wPt * scale);
+        int targetH = (int)ceilf(hPt * scale);
+        if (targetW < 4) targetW = 4;
+        if (targetH < 4) targetH = 4;
+        if (targetW == bufW && targetH == bufH && bitmapCtx && pixels) {
+            return true;
+        }
+        releaseBuffer();
+        size_t bytes = (size_t)targetW * (size_t)targetH * sizeof(uint32_t);
+        pixels = (uint32_t *)calloc(1, bytes);
+        if (!pixels) return false;
+        CGBitmapInfo info = kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst;
+        bitmapCtx = CGBitmapContextCreate(
+            pixels, (size_t)targetW, (size_t)targetH, 8,
+            (size_t)targetW * sizeof(uint32_t), colorSpace, info);
+        if (!bitmapCtx) {
+            free(pixels);
+            pixels = nullptr;
             return false;
         }
-        lastTime = CACurrentMediaTime();
-        initialized = true;
-        clearedTransparent = false;
+        bufW = targetW;
+        bufH = targetH;
         return true;
     }
 
-    void shutdown() {
-        if (initialized && ctx) {
-            ImGui::SetCurrentContext(ctx);
-            ImGui_ImplMetal_Shutdown();
-            ImGui::DestroyContext(ctx);
-        }
-        ctx = nullptr;
-        initialized = false;
-        clearedTransparent = false;
+    void beginFrame(float wPt, float hPt) {
+        if (!ctx || !ensureSize(wPt, hPt)) return;
+        ImGui::SetCurrentContext(ctx);
+        ImGuiIO &io = ImGui::GetIO();
+        io.DisplaySize = ImVec2(widthPt, heightPt);
+        io.DisplayFramebufferScale = ImVec2(scale, scale);
+        double now = CACurrentMediaTime();
+        double dt = now - lastFrameTime;
+        lastFrameTime = now;
+        if (!isfinite(dt) || dt <= 0.0 || dt > 0.25) dt = 1.0 / 60.0;
+        io.DeltaTime = (float)dt;
+        ImGui::NewFrame();
     }
 
-    void clearTransparent(CAMetalLayer *metalLayer) {
-        if (!metalLayer || clearedTransparent) return;
-        id<MTLCommandQueue> queue = ds_imgui_metal_queue();
-        if (!queue) return;
-        CGSize bsz = metalLayer.bounds.size;
-        CGFloat scale = metalLayer.contentsScale > 0 ? metalLayer.contentsScale : UIScreen.mainScreen.scale;
-        if (bsz.width < 1.0 || bsz.height < 1.0) return;
-        CGSize dsz = CGSizeMake(round(bsz.width * scale), round(bsz.height * scale));
-        if (!CGSizeEqualToSize(metalLayer.drawableSize, dsz)) {
-            metalLayer.drawableSize = dsz;
+    static inline void blendPixel(uint32_t *dstPtr, uint32_t r, uint32_t g, uint32_t b, uint32_t a) {
+        if (a == 0u) return;
+        if (a == 255u) {
+            *dstPtr = (255u << 24) | (r << 16) | (g << 8) | b;
+            return;
         }
-        @autoreleasepool {
-            id<CAMetalDrawable> drawable = [metalLayer nextDrawable];
-            if (!drawable) return;
-            MTLRenderPassDescriptor *rpd = [MTLRenderPassDescriptor renderPassDescriptor];
-            rpd.colorAttachments[0].texture = drawable.texture;
-            rpd.colorAttachments[0].loadAction = MTLLoadActionClear;
-            rpd.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 0.0);
-            rpd.colorAttachments[0].storeAction = MTLStoreActionStore;
-            id<MTLCommandBuffer> cb = [queue commandBuffer];
-            id<MTLRenderCommandEncoder> enc = [cb renderCommandEncoderWithDescriptor:rpd];
-            [enc endEncoding];
-            [cb presentDrawable:drawable];
-            [cb commit];
-            clearedTransparent = true;
+        uint32_t invA = 255u - a;
+        uint32_t pr = (r * a + 127u) / 255u;
+        uint32_t pg = (g * a + 127u) / 255u;
+        uint32_t pb = (b * a + 127u) / 255u;
+        uint32_t d = *dstPtr;
+        uint32_t db = d & 0xFFu;
+        uint32_t dg = (d >> 8) & 0xFFu;
+        uint32_t dr = (d >> 16) & 0xFFu;
+        uint32_t da = (d >> 24) & 0xFFu;
+        uint32_t outB = pb + ((db * invA + 127u) / 255u);
+        uint32_t outG = pg + ((dg * invA + 127u) / 255u);
+        uint32_t outR = pr + ((dr * invA + 127u) / 255u);
+        uint32_t outA = a  + ((da * invA + 127u) / 255u);
+        if (outB > 255u) outB = 255u;
+        if (outG > 255u) outG = 255u;
+        if (outR > 255u) outR = 255u;
+        if (outA > 255u) outA = 255u;
+        *dstPtr = (outA << 24) | (outR << 16) | (outG << 8) | outB;
+    }
+
+    inline uint32_t sampleAtlas(float u, float v) const {
+        if (!atlasAlpha || atlasW <= 0 || atlasH <= 0) return 255u;
+        int tx = (int)(u * (float)atlasW);
+        int ty = (int)(v * (float)atlasH);
+        if (tx < 0) tx = 0; else if (tx >= atlasW) tx = atlasW - 1;
+        if (ty < 0) ty = 0; else if (ty >= atlasH) ty = atlasH - 1;
+        return (uint32_t)atlasAlpha[ty * atlasW + tx];
+    }
+
+    void rasterizeTriangle(const ImDrawVert &v0, const ImDrawVert &v1, const ImDrawVert &v2,
+                           int clipMinX, int clipMinY, int clipMaxX, int clipMaxY,
+                           bool hasTex) {
+        float x0 = v0.pos.x * scale, y0 = v0.pos.y * scale;
+        float x1 = v1.pos.x * scale, y1 = v1.pos.y * scale;
+        float x2 = v2.pos.x * scale, y2 = v2.pos.y * scale;
+
+        float area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+        if (fabsf(area) < 1e-4f) return;
+
+        const ImDrawVert *a = &v0, *b = &v1, *c = &v2;
+        if (area < 0.0f) {
+            std::swap(x1, x2);
+            std::swap(y1, y2);
+            std::swap(b, c);
+            area = -area;
+        }
+        float invArea = 1.0f / area;
+
+        int minX = (int)floorf(fminf(x0, fminf(x1, x2)));
+        int minY = (int)floorf(fminf(y0, fminf(y1, y2)));
+        int maxX = (int)ceilf(fmaxf(x0, fmaxf(x1, x2))) - 1;
+        int maxY = (int)ceilf(fmaxf(y0, fmaxf(y1, y2))) - 1;
+        if (minX < clipMinX) minX = clipMinX;
+        if (minY < clipMinY) minY = clipMinY;
+        if (maxX > clipMaxX) maxX = clipMaxX;
+        if (maxY > clipMaxY) maxY = clipMaxY;
+        if (minX > maxX || minY > maxY) return;
+
+        bool flatColor = (a->col == b->col && a->col == c->col);
+        bool flatUV = (!hasTex) ||
+            (fabsf(a->uv.x - b->uv.x) < 1e-5f && fabsf(a->uv.x - c->uv.x) < 1e-5f &&
+             fabsf(a->uv.y - b->uv.y) < 1e-5f && fabsf(a->uv.y - c->uv.y) < 1e-5f);
+
+        float dx01 = x1 - x0, dy01 = y1 - y0;
+        float dx12 = x2 - x1, dy12 = y2 - y1;
+        float dx20 = x0 - x2, dy20 = y0 - y2;
+
+        if (flatColor && flatUV) {
+            uint32_t col = a->col;
+            uint32_t r = col & 0xFFu;
+            uint32_t g = (col >> 8) & 0xFFu;
+            uint32_t bl = (col >> 16) & 0xFFu;
+            uint32_t al = (col >> 24) & 0xFFu;
+            if (hasTex) {
+                uint32_t ta = sampleAtlas(a->uv.x, a->uv.y);
+                al = (al * ta + 127u) / 255u;
+            }
+            if (al == 0u) return;
+
+            for (int py = minY; py <= maxY; py++) {
+                float fy = (float)py + 0.5f;
+                float fx = (float)minX + 0.5f;
+                float e0 = dx12 * (fy - y1) - dy12 * (fx - x1);
+                float e1 = dx20 * (fy - y2) - dy20 * (fx - x2);
+                float e2 = dx01 * (fy - y0) - dy01 * (fx - x0);
+                uint32_t *row = pixels + (size_t)py * (size_t)bufW;
+                for (int px = minX; px <= maxX; px++) {
+                    if (e0 >= 0.0f && e1 >= 0.0f && e2 >= 0.0f) {
+                        blendPixel(row + px, r, g, bl, al);
+                    }
+                    e0 -= dy12;
+                    e1 -= dy20;
+                    e2 -= dy01;
+                }
+            }
+            return;
+        }
+
+        float r0 = (float)(a->col & 0xFFu), g0 = (float)((a->col >> 8) & 0xFFu),
+              b0 = (float)((a->col >> 16) & 0xFFu), a0 = (float)((a->col >> 24) & 0xFFu);
+        float r1 = (float)(b->col & 0xFFu), g1 = (float)((b->col >> 8) & 0xFFu),
+              b1 = (float)((b->col >> 16) & 0xFFu), a1 = (float)((b->col >> 24) & 0xFFu);
+        float r2 = (float)(c->col & 0xFFu), g2 = (float)((c->col >> 8) & 0xFFu),
+              b2 = (float)((c->col >> 16) & 0xFFu), a2 = (float)((c->col >> 24) & 0xFFu);
+
+        for (int py = minY; py <= maxY; py++) {
+            float fy = (float)py + 0.5f;
+            float fx = (float)minX + 0.5f;
+            float e0 = dx12 * (fy - y1) - dy12 * (fx - x1);
+            float e1 = dx20 * (fy - y2) - dy20 * (fx - x2);
+            float e2 = dx01 * (fy - y0) - dy01 * (fx - x0);
+            uint32_t *row = pixels + (size_t)py * (size_t)bufW;
+            for (int px = minX; px <= maxX; px++) {
+                if (e0 >= 0.0f && e1 >= 0.0f && e2 >= 0.0f) {
+                    float w0 = e0 * invArea;
+                    float w1 = e1 * invArea;
+                    float w2 = 1.0f - w0 - w1;
+                    uint32_t rr, gg, bb, aa;
+                    if (flatColor) {
+                        rr = a->col & 0xFFu;
+                        gg = (a->col >> 8) & 0xFFu;
+                        bb = (a->col >> 16) & 0xFFu;
+                        aa = (a->col >> 24) & 0xFFu;
+                    } else {
+                        rr = (uint32_t)fminf(fmaxf(w0 * r0 + w1 * r1 + w2 * r2, 0.0f), 255.0f);
+                        gg = (uint32_t)fminf(fmaxf(w0 * g0 + w1 * g1 + w2 * g2, 0.0f), 255.0f);
+                        bb = (uint32_t)fminf(fmaxf(w0 * b0 + w1 * b1 + w2 * b2, 0.0f), 255.0f);
+                        aa = (uint32_t)fminf(fmaxf(w0 * a0 + w1 * a1 + w2 * a2, 0.0f), 255.0f);
+                    }
+                    if (hasTex && aa > 0u) {
+                        float u = w0 * a->uv.x + w1 * b->uv.x + w2 * c->uv.x;
+                        float v = w0 * a->uv.y + w1 * b->uv.y + w2 * c->uv.y;
+                        uint32_t ta = sampleAtlas(u, v);
+                        aa = (aa * ta + 127u) / 255u;
+                    }
+                    blendPixel(row + px, rr, gg, bb, aa);
+                }
+                e0 -= dy12;
+                e1 -= dy20;
+                e2 -= dy01;
+            }
+        }
+    }
+
+    void endFrameToLayer(CALayer *targetLayer) {
+        if (!ctx || !bitmapCtx || !pixels || !targetLayer) return;
+        ImGui::SetCurrentContext(ctx);
+        ImGui::Render();
+        ImDrawData *drawData = ImGui::GetDrawData();
+        if (!drawData || drawData->TotalVtxCount == 0) {
+            targetLayer.contents = nil;
+            return;
+        }
+
+        ImFontAtlas *fonts = ImGui::GetIO().Fonts;
+        if (fonts && fonts->TexData && fonts->TexData->Pixels) {
+            atlasAlpha = (unsigned char *)fonts->TexData->Pixels;
+            atlasW = fonts->TexData->Width;
+            atlasH = fonts->TexData->Height;
+        }
+
+        memset(pixels, 0, (size_t)bufW * (size_t)bufH * sizeof(uint32_t));
+        ImVec2 clipOff = drawData->DisplayPos;
+
+        for (int n = 0; n < drawData->CmdListsCount; n++) {
+            const ImDrawList *cmdList = drawData->CmdLists[n];
+            const ImDrawVert *vtxBuf = cmdList->VtxBuffer.Data;
+            const ImDrawIdx *idxBuf = cmdList->IdxBuffer.Data;
+
+            for (int cmdIdx = 0; cmdIdx < cmdList->CmdBuffer.Size; cmdIdx++) {
+                const ImDrawCmd &pcmd = cmdList->CmdBuffer[cmdIdx];
+                if (pcmd.UserCallback) {
+                    pcmd.UserCallback(cmdList, &pcmd);
+                    continue;
+                }
+                int clipMinX = (int)floorf((pcmd.ClipRect.x - clipOff.x) * scale);
+                int clipMinY = (int)floorf((pcmd.ClipRect.y - clipOff.y) * scale);
+                int clipMaxX = (int)ceilf((pcmd.ClipRect.z - clipOff.x) * scale) - 1;
+                int clipMaxY = (int)ceilf((pcmd.ClipRect.w - clipOff.y) * scale) - 1;
+                if (clipMinX < 0) clipMinX = 0;
+                if (clipMinY < 0) clipMinY = 0;
+                if (clipMaxX >= bufW) clipMaxX = bufW - 1;
+                if (clipMaxY >= bufH) clipMaxY = bufH - 1;
+                if (clipMinX > clipMaxX || clipMinY > clipMaxY) continue;
+
+                bool hasTex = (pcmd.GetTexID() != (ImTextureID)0);
+                unsigned int elemCount = pcmd.ElemCount;
+                unsigned int idxOff = pcmd.IdxOffset;
+                unsigned int vtxOff = pcmd.VtxOffset;
+                for (unsigned int i = 0; i + 2 < elemCount; i += 3) {
+                    const ImDrawVert &v0 = vtxBuf[vtxOff + idxBuf[idxOff + i]];
+                    const ImDrawVert &v1 = vtxBuf[vtxOff + idxBuf[idxOff + i + 1]];
+                    const ImDrawVert &v2 = vtxBuf[vtxOff + idxBuf[idxOff + i + 2]];
+                    rasterizeTriangle(v0, v1, v2, clipMinX, clipMinY, clipMaxX, clipMaxY, hasTex);
+                }
+            }
+        }
+
+        CGImageRef img = CGBitmapContextCreateImage(bitmapCtx);
+        if (img) {
+            targetLayer.contentsScale = scale;
+            targetLayer.contents = (__bridge id)img;
+            CGImageRelease(img);
         }
     }
 };
@@ -368,17 +569,18 @@ static void ds_imgui_draw_radar_arrow(ImDrawList *dl, ImFont *font,
 
 static void ds_imgui_draw_minimap_radar(ImDrawList *dl, float width, float height,
                                         const DSPUBGProjectedPlayer *players, int count) {
+    (void)width;
     (void)height;
     const float radius = 58.0f;
     const float cx = 18.0f + radius;
     const float cy = 48.0f + radius;
 
-    dl->AddCircleFilled(ImVec2(cx, cy), radius, IM_COL32(10, 14, 22, 165), 40);
-    dl->AddCircle(ImVec2(cx, cy), radius, IM_COL32(70, 170, 255, 190), 40, 1.4f);
-    dl->AddCircle(ImVec2(cx, cy), radius * 0.5f, IM_COL32(255, 255, 255, 45), 32, 1.0f);
+    dl->AddCircleFilled(ImVec2(cx, cy), radius, IM_COL32(10, 14, 22, 165), 32);
+    dl->AddCircle(ImVec2(cx, cy), radius, IM_COL32(70, 170, 255, 190), 32, 1.4f);
+    dl->AddCircle(ImVec2(cx, cy), radius * 0.5f, IM_COL32(255, 255, 255, 45), 24, 1.0f);
     dl->AddLine(ImVec2(cx - radius, cy), ImVec2(cx + radius, cy), IM_COL32(255, 255, 255, 40), 1.0f);
     dl->AddLine(ImVec2(cx, cy - radius), ImVec2(cx, cy + radius), IM_COL32(255, 255, 255, 40), 1.0f);
-    dl->AddCircleFilled(ImVec2(cx, cy), 3.0f, IM_COL32(80, 220, 255, 255), 12);
+    dl->AddCircleFilled(ImVec2(cx, cy), 3.0f, IM_COL32(80, 220, 255, 255), 10);
 
     const float maxRadarMeters = 180.0f;
     const float scale = (radius - 5.0f) / maxRadarMeters;
@@ -393,9 +595,8 @@ static void ds_imgui_draw_minimap_radar(ImDrawList *dl, float width, float heigh
         }
         ImU32 dotCol = p.isKnocked ? IM_COL32(255, 60, 60, 255)
                      : (p.isAI ? IM_COL32(255, 215, 64, 255) : IM_COL32(0, 255, 110, 255));
-        dl->AddCircleFilled(ImVec2(cx + rx, cy + ry), 3.0f, dotCol, 10);
+        dl->AddCircleFilled(ImVec2(cx + rx, cy + ry), 3.0f, dotCol, 8);
     }
-    (void)width;
 }
 
 static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
@@ -420,7 +621,6 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
     const ImU32 colBadgeBg  = IM_COL32(12, 16, 24, 205);
     const ImU32 colWhite    = IM_COL32(255, 255, 255, 255);
 
-    // 1. Players
     const int drawCount = (count > 48) ? 48 : count;
     for (int i = 0; i < drawCount; i++) {
         const DSPUBGProjectedPlayer &p = players[i];
@@ -444,7 +644,6 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
         const float topY = p.screenY;
         const ImU32 boxCol = p.isKnocked ? colKnocked : colAlive;
 
-        // 3D or 2D Box
         if (g_pubgEspBox) {
             if (p.has3DBox) {
                 ImVec2 c[8];
@@ -461,7 +660,6 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
             }
         }
 
-        // Skeleton + Head Ring
         if (g_pubgEspSkeleton && p.hasSkeleton) {
             static const int bonePairs[][2] = {
                 {1, 2},
@@ -511,11 +709,10 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
                         dl->AddLine(ImVec2(nx, ny), ImVec2(rimX, rimY), sCol, thick);
                     }
                 }
-                dl->AddCircle(ImVec2(hcx, hcy), r, sCol, 16, thick);
+                dl->AddCircle(ImVec2(hcx, hcy), r, sCol, 14, thick);
             }
         }
 
-        // Player Info Anchor
         float anchorY = topY;
         if (p.hasSkeleton && p.skeleton[0].valid && p.skeleton[0].y > 0.0f) {
             anchorY = fminf(topY, p.skeleton[0].y - 6.0f);
@@ -528,7 +725,6 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
             anchorY = fminf(anchorY, min3DY - 2.0f);
         }
 
-        // Name / BOT / Nation badge
         bool haveNick = (p.name[0] != '\0' && strncmp(p.name, "Unknown", 7) != 0);
         bool isBot = p.isAI || (haveNick && (strstr(p.name, "ModelTarget") != nullptr ||
                                              strstr(p.name, "Target") != nullptr ||
@@ -556,7 +752,6 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
             ds_imgui_text_centered(dl, font, 10.0f, centerX, badgeY + 1.5f, colWhite, nameBuf);
         }
 
-        // 3-Segment Health Bar
         bool showHp = (g_pubgEspHealth && p.healthMax > 0.0f && p.health >= 0.0f);
         const float barH = 4.0f;
         const float barY = (g_pubgEspName ? badgeY : anchorY) - barH - 2.0f;
@@ -575,7 +770,6 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
             dl->AddLine(ImVec2(headerX + segW * 2.0f, barY), ImVec2(headerX + segW * 2.0f, barY + barH), IM_COL32(0, 0, 0, 220), 1.0f);
         }
 
-        // Distance & Team ID
         const float distY = (showHp ? barY : (g_pubgEspName ? badgeY : anchorY)) - 12.0f;
         if (g_pubgEspDist || g_pubgEspTeam) {
             int tId = (p.teamId > 0 && p.teamId <= 99) ? p.teamId : (int)(p.playerKey % 89 + 10);
@@ -590,18 +784,15 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
             ds_imgui_text_centered(dl, font, 10.0f, centerX, distY, colWhite, dtBuf);
         }
 
-        // Snapline
         if (g_pubgEspLine) {
             dl->AddLine(ImVec2(snapOriginX, snapOriginY), ImVec2(centerX, distY - 2.0f), boxCol, thick);
         }
     }
 
-    // 2. Mini-Radar
     if (g_pubgEspRadar && count > 0) {
         ds_imgui_draw_minimap_radar(dl, width, height, players, count);
     }
 
-    // 3. Top Enemy / Bot Count
     if (g_pubgEspEnemyNumber && ds_pubg_has_render_source() && (totalEnemies + totalBots > 0)) {
         char topBuf[64];
         snprintf(topBuf, sizeof(topBuf), "PLAYER AROUND [%d]   BOT AROUND [%d]", totalEnemies, totalBots);
@@ -615,7 +806,6 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
         ds_imgui_text_centered(dl, font, 12.0f, cx, py + 3.0f, IM_COL32(255, 69, 58, 255), topBuf);
     }
 
-    // 4. Loot & Vehicles
     for (int i = 0; i < itemCount; i++) {
         const DSPUBGProjectedItem &it = items[i];
         if (!it.isVisible || !ds_pubg_is_item_type_enabled(it.category, it.name)) continue;
@@ -646,7 +836,6 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
         ds_imgui_text_centered(dl, font, fSize, it.screenX, it.screenY - fSize * 0.5f, itemCol, itemBuf);
     }
 
-    // 5. Grenades
     if (g_pubgEspGrenade && grenadeCount > 0) {
         for (int i = 0; i < grenadeCount; i++) {
             const DSPUBGProjectedGrenade &g = grenades[i];
@@ -677,8 +866,8 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
                 else if (g.type == DSPUBGGrenadeTypeBurn) { gCol = IM_COL32(255, 130, 30, 255); tag = "BURN"; }
                 else if (g.type == DSPUBGGrenadeTypeStun) { gCol = IM_COL32(255, 240, 120, 255); tag = "STUN"; }
 
-                dl->AddCircleFilled(ImVec2(g.screenX, g.screenY), 7.0f, gCol, 16);
-                dl->AddCircle(ImVec2(g.screenX, g.screenY), 7.0f, IM_COL32(255, 255, 255, 230), 16, 1.2f);
+                dl->AddCircleFilled(ImVec2(g.screenX, g.screenY), 7.0f, gCol, 14);
+                dl->AddCircle(ImVec2(g.screenX, g.screenY), 7.0f, IM_COL32(255, 255, 255, 230), 14, 1.2f);
                 char gBuf[40];
                 snprintf(gBuf, sizeof(gBuf), "%s %.0fM", tag, g.distanceMeters);
                 ds_imgui_text_centered(dl, font, 10.0f, g.screenX, g.screenY - 20.0f, gCol, gBuf);
@@ -687,14 +876,7 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
     }
 }
 
-#pragma mark - Dear ImGui Interactive Menu View (Metal + Touch Bridge)
-
-@interface DSImGuiMenuView : DSMetalCanvasView
-@property (nonatomic, assign) BOOL expanded;
-- (void)syncFrameToSuperview;
-- (void)renderMenuFrame;
-- (void)shutdownImGui;
-@end
+#pragma mark - Background-Safe Dear ImGui Menu View (On-Demand Soft Renderer)
 
 static bool ds_imgui_toggle_pref(const char *label, BOOL *flag, NSString *key) {
     bool v = (*flag != NO);
@@ -706,38 +888,43 @@ static bool ds_imgui_toggle_pref(const char *label, BOOL *flag, NSString *key) {
     return false;
 }
 
+@interface DSImGuiMenuView : UIView
+@property (nonatomic, assign) BOOL expanded;
+- (void)syncFrameToSuperview;
+- (void)renderMenuNow;
+- (void)refreshStatusIfExpanded;
+- (void)shutdownImGui;
+@end
+
 @implementation DSImGuiMenuView {
-    DSImGuiMetalState _imgui;
+    DSImGuiSoftCanvas _imgui;
     CGPoint _pillOrigin;
     BOOL _pillOriginSet;
     CGPoint _panelOrigin;
     BOOL _panelOriginSet;
-    CGPoint _touchPos;
     CGPoint _touchStartInSuper;
     CGPoint _originAtDragStart;
-    BOOL _touchActive;
     BOOL _draggingView;
     BOOL _dragTitleBar;
-    BOOL _pendingDown;
-    BOOL _pendingUp;
-    BOOL _needsRedraw;
-    int _idleFramesRemaining;
+    double _lastStatusRenderAt;
 }
 
 static const CGFloat kDSPillW = 118.0;
 static const CGFloat kDSPillH = 36.0;
 
 - (instancetype)initWithFrame:(CGRect)frame {
+    (void)frame;
     self = [super initWithFrame:CGRectMake(14.0, 52.0, kDSPillW, kDSPillH)];
     if (self) {
-        [self configureMetalLayer];
+        self.opaque = NO;
+        self.backgroundColor = UIColor.clearColor;
         self.userInteractionEnabled = YES;
         self.multipleTouchEnabled = NO;
         _pillOrigin = CGPointMake(14.0, 52.0);
         _pillOriginSet = YES;
-        _needsRedraw = YES;
-        _idleFramesRemaining = 4;
         ds_imgui_load_pubg_defaults_once();
+        _imgui.init(2.0f, 13.5f);
+        [self renderMenuNow];
     }
     return self;
 }
@@ -770,9 +957,8 @@ static const CGFloat kDSPillH = 36.0;
 
     if (!CGRectEqualToRect(self.frame, target)) {
         self.frame = target;
-        _needsRedraw = YES;
-        _idleFramesRemaining = 4;
     }
+    [self renderMenuNow];
 }
 
 - (void)setExpanded:(BOOL)expanded {
@@ -780,8 +966,6 @@ static const CGFloat kDSPillH = 36.0;
         _expanded = expanded;
         g_hostedMenuExpanded = expanded;
         [self syncFrameToSuperview];
-        _needsRedraw = YES;
-        _idleFramesRemaining = 4;
     }
 }
 
@@ -789,15 +973,22 @@ static const CGFloat kDSPillH = 36.0;
     (void)event;
     UITouch *t = [touches anyObject];
     if (!t) return;
-    _touchPos = [t locationInView:self];
-    _touchStartInSuper = self.superview ? [t locationInView:self.superview] : _touchPos;
+    CGPoint pt = [t locationInView:self];
+    _touchStartInSuper = self.superview ? [t locationInView:self.superview] : pt;
     _originAtDragStart = _expanded ? _panelOrigin : _pillOrigin;
     _draggingView = NO;
-    _dragTitleBar = (_expanded && _touchPos.y <= 30.0 && _touchPos.x < CGRectGetWidth(self.bounds) - 34.0);
-    _touchActive = YES;
-    _pendingDown = YES;
-    _needsRedraw = YES;
-    _idleFramesRemaining = 4;
+    _dragTitleBar = (_expanded && pt.y <= 30.0 && pt.x < CGRectGetWidth(self.bounds) - 34.0);
+
+    if (!_expanded || _dragTitleBar) {
+        return;
+    }
+    if (!_imgui.ctx) return;
+    ImGui::SetCurrentContext(_imgui.ctx);
+    ImGuiIO &io = ImGui::GetIO();
+    io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+    io.AddMousePosEvent((float)pt.x, (float)pt.y);
+    io.AddMouseButtonEvent(0, true);
+    [self renderMenuNow];
 }
 
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
@@ -811,7 +1002,6 @@ static const CGFloat kDSPillH = 36.0;
     if (!_expanded || _dragTitleBar) {
         if (!_draggingView && hypot(dx, dy) >= 8.0) {
             _draggingView = YES;
-            _pendingDown = NO;
         }
         if (_draggingView) {
             if (_expanded) {
@@ -820,290 +1010,229 @@ static const CGFloat kDSPillH = 36.0;
                 _pillOrigin = CGPointMake(_originAtDragStart.x + dx, _originAtDragStart.y + dy);
             }
             [self syncFrameToSuperview];
-            return;
         }
+        return;
     }
 
-    _touchPos = [t locationInView:self];
-    _needsRedraw = YES;
-    _idleFramesRemaining = 4;
+    if (!_imgui.ctx) return;
+    CGPoint pt = [t locationInView:self];
+    ImGui::SetCurrentContext(_imgui.ctx);
+    ImGuiIO &io = ImGui::GetIO();
+    io.AddMousePosEvent((float)pt.x, (float)pt.y);
+    [self renderMenuNow];
 }
 
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     (void)event;
     UITouch *t = [touches anyObject];
-    if (t) _touchPos = [t locationInView:self];
+    CGPoint pt = t ? [t locationInView:self] : CGPointMake(-100.0, -100.0);
     BOOL wasDragging = _draggingView;
+    BOOL wasTitleBar = _dragTitleBar;
     _draggingView = NO;
     _dragTitleBar = NO;
-    _touchActive = NO;
-    if (!wasDragging) {
-        BOOL shouldCollapse = NO;
-        if (!_expanded) {
-            // Fast, reliable tap on collapsed pill expands the menu immediately.
+
+    if (!_expanded) {
+        if (!wasDragging) {
             self.expanded = YES;
-            return;
         }
-        _pendingUp = YES;
-    } else {
-        _pendingDown = NO;
-        _pendingUp = NO;
+        return;
     }
-    _needsRedraw = YES;
-    _idleFramesRemaining = 4;
+    if (wasDragging || wasTitleBar) {
+        return;
+    }
+    if (!_imgui.ctx) return;
+    ImGui::SetCurrentContext(_imgui.ctx);
+    ImGuiIO &io = ImGui::GetIO();
+    io.AddMousePosEvent((float)pt.x, (float)pt.y);
+    io.AddMouseButtonEvent(0, false);
+    [self renderMenuNow];
+    io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+    [self renderMenuNow];
 }
 
 - (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
-    (void)event;
-    _draggingView = NO;
-    _dragTitleBar = NO;
-    _touchActive = NO;
-    _pendingDown = NO;
-    _pendingUp = YES;
-    _needsRedraw = YES;
-    _idleFramesRemaining = 4;
+    [self touchesEnded:touches withEvent:event];
+}
+
+- (void)refreshStatusIfExpanded {
+    if (!_expanded || self.hidden || self.window.hidden) return;
+    double now = CACurrentMediaTime();
+    if (now - _lastStatusRenderAt < 0.35) return;
+    _lastStatusRenderAt = now;
+    [self renderMenuNow];
 }
 
 - (void)shutdownImGui {
-    _imgui.shutdown();
+    _imgui.destroy();
+    self.layer.contents = nil;
 }
 
-- (void)renderMenuFrame {
-    if (self.hidden || self.window.hidden) return;
-    if (!_expanded && !_touchActive && !_pendingDown && !_pendingUp && !_needsRedraw && _idleFramesRemaining <= 0) {
-        return;
-    }
-    if (_idleFramesRemaining > 0) _idleFramesRemaining--;
-    _needsRedraw = NO;
-
+- (void)renderMenuNow {
+    if (self.hidden) return;
     CGSize bsz = self.bounds.size;
-    if (bsz.width < 1.0 || bsz.height < 1.0) return;
-    if (!_imgui.ensureInit(14.0f)) return;
+    if (bsz.width < 4.0 || bsz.height < 4.0) return;
+    if (!_imgui.ctx && !_imgui.init(2.0f, 13.5f)) return;
 
-    CAMetalLayer *metalLayer = self.metalLayer;
-    CGFloat scale = UIScreen.mainScreen.scale;
-    if (metalLayer.contentsScale != scale) metalLayer.contentsScale = scale;
-    CGSize dsz = CGSizeMake(round(bsz.width * scale), round(bsz.height * scale));
-    if (!CGSizeEqualToSize(metalLayer.drawableSize, dsz)) {
-        metalLayer.drawableSize = dsz;
+    _imgui.beginFrame((float)bsz.width, (float)bsz.height);
+
+    BOOL shouldCollapse = NO;
+    if (!_expanded) {
+        ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2((float)bsz.width, (float)bsz.height), ImGuiCond_Always);
+        ImGui::SetNextWindowBgAlpha(0.92f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f, 4.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 12.0f);
+        ImGuiWindowFlags pillFlags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                                     ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse;
+        if (ImGui::Begin("##DSFloatingPill", nullptr, pillFlags)) {
+            ImGui::Button("DARKPUBG [+]", ImVec2((float)bsz.width - 8.0f, (float)bsz.height - 8.0f));
+        }
+        ImGui::End();
+        ImGui::PopStyleVar(2);
+    } else {
+        ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2((float)bsz.width, (float)bsz.height), ImGuiCond_Always);
+
+        bool openFlag = true;
+        ImGuiWindowFlags menuFlags = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
+                                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
+        if (ImGui::Begin("DARKPUBG  |  ImGui", &openFlag, menuFlags)) {
+            const bool en = (g_pubgLanguage == 1);
+            if (ImGui::BeginTabBar("##DSMenuTabs")) {
+                if (ImGui::BeginTabItem(en ? "ESP" : "HIEN DICH")) {
+                    bool espOn = ds_hosted_esp_enabled();
+                    if (ImGui::Checkbox(en ? "Enable ESP" : "Bat ESP", &espOn)) {
+                        ds_hosted_esp_set_enabled(espOn);
+                    }
+                    ImGui::Separator();
+
+                    if (ImGui::BeginTable("##EspGrid", 2, ImGuiTableFlags_SizingStretchSame)) {
+                        ImGui::TableNextColumn();
+                        ds_imgui_toggle_pref(en ? "3D Box" : "Khung 3D", &g_pubgEspBox, @"pubg_box");
+                        ImGui::TableNextColumn();
+                        ds_imgui_toggle_pref(en ? "Draw Line" : "Duong Ke", &g_pubgEspLine, @"pubg_line");
+
+                        ImGui::TableNextColumn();
+                        ds_imgui_toggle_pref(en ? "Skeleton" : "Khung Xuong", &g_pubgEspSkeleton, @"pubg_skeleton");
+                        ImGui::TableNextColumn();
+                        ds_imgui_toggle_pref(en ? "Health Bar" : "Thanh Mau", &g_pubgEspHealth, @"pubg_health");
+
+                        ImGui::TableNextColumn();
+                        ds_imgui_toggle_pref(en ? "Player Name" : "Ten Dich", &g_pubgEspName, @"pubg_name");
+                        ImGui::TableNextColumn();
+                        ds_imgui_toggle_pref(en ? "Distance" : "Khoang Cach", &g_pubgEspDist, @"pubg_dist");
+
+                        ImGui::TableNextColumn();
+                        ds_imgui_toggle_pref(en ? "Enemy Count" : "Dem Dich", &g_pubgEspEnemyNumber, @"pubg_enemy_num");
+                        ImGui::TableNextColumn();
+                        ds_imgui_toggle_pref(en ? "Mini Radar" : "Radar Mini", &g_pubgEspRadar, @"pubg_radar");
+
+                        ImGui::TableNextColumn();
+                        ds_imgui_toggle_pref(en ? "Back Arrow" : "Mui Ten Sau", &g_pubgEspArrow, @"pubg_arrow");
+                        ImGui::TableNextColumn();
+                        ds_imgui_toggle_pref(en ? "Team ID" : "So Team", &g_pubgEspTeam, @"pubg_team");
+
+                        ImGui::TableNextColumn();
+                        ds_imgui_toggle_pref(en ? "Country Flag" : "Quoc Gia", &g_pubgEspFlag, @"pubg_flag");
+                        ImGui::TableNextColumn();
+                        ds_imgui_toggle_pref(en ? "Grenade" : "Canh Bao Bom", &g_pubgEspGrenade, @"pubg_grenade");
+                        ImGui::EndTable();
+                    }
+
+                    ImGui::Spacing();
+                    if (ImGui::SliderFloat(en ? "ESP Dist (m)" : "Tam Xa (m)", &g_dspubgMaxDistance, 50.0f, 500.0f, "%.0f m")) {
+                        [NSUserDefaults.standardUserDefaults setFloat:g_dspubgMaxDistance forKey:@"pubg_zoom_dist"];
+                    }
+                    if (ImGui::SliderFloat(en ? "Line Width" : "Do Day Net", &g_pubgEspThickness, 0.8f, 3.5f, "%.1f px")) {
+                        [NSUserDefaults.standardUserDefaults setFloat:g_pubgEspThickness forKey:@"pubg_thickness"];
+                    }
+
+                    ImGui::Spacing();
+                    if (ImGui::Button(en ? "Reset All Defaults" : "Khoi Phuc Mac Dinh", ImVec2(-1.0f, 28.0f))) {
+                        ds_imgui_reset_all_pubg_settings();
+                    }
+                    ImGui::EndTabItem();
+                }
+
+                if (ImGui::BeginTabItem(en ? "ITEMS" : "VAT PHAM")) {
+                    if (ImGui::BeginTable("##ItemsGrid", 2, ImGuiTableFlags_SizingStretchSame)) {
+                        ImGui::TableNextColumn();
+                        ds_imgui_toggle_pref(en ? "Vehicles" : "Xe Co", &g_pubgEspVehicle, @"pubg_vehicle");
+                        ImGui::TableNextColumn();
+                        ds_imgui_toggle_pref(en ? "Loot Crates" : "Hom Xac / Thinh", &g_pubgEspCrate, @"pubg_crate");
+
+                        ImGui::TableNextColumn();
+                        ds_imgui_toggle_pref("Flare Gun", &g_pubgEspFlareGun, @"pubg_flaregun");
+                        ImGui::TableNextColumn();
+                        ds_imgui_toggle_pref(en ? "Scopes" : "Ong Ngam", &g_pubgEspScope, @"pubg_scope");
+
+                        ImGui::TableNextColumn();
+                        ds_imgui_toggle_pref(en ? "Meds / Boost" : "Mau / Nuoc", &g_pubgEspDrug, @"pubg_drug");
+                        ImGui::TableNextColumn();
+                        ds_imgui_toggle_pref("Ammo", &g_pubgEspAmmo, @"pubg_ammo");
+
+                        ImGui::TableNextColumn();
+                        ds_imgui_toggle_pref("AR Rifles", &g_pubgEspWeaponAR, @"pubg_weapon_ar");
+                        ImGui::TableNextColumn();
+                        ds_imgui_toggle_pref("SMG", &g_pubgEspWeaponSMG, @"pubg_weapon_smg");
+
+                        ImGui::TableNextColumn();
+                        ds_imgui_toggle_pref("Shotgun", &g_pubgEspWeaponShotgun, @"pubg_weapon_shotgun");
+                        ImGui::TableNextColumn();
+                        ds_imgui_toggle_pref("Sniper / DMR", &g_pubgEspWeaponSniper, @"pubg_weapon_sniper");
+
+                        ImGui::TableNextColumn();
+                        ds_imgui_toggle_pref("Armor Lv1", &g_pubgEspArmorLv1, @"pubg_armor_lv1");
+                        ImGui::TableNextColumn();
+                        ds_imgui_toggle_pref("Armor Lv2", &g_pubgEspArmorLv2, @"pubg_armor_lv2");
+
+                        ImGui::TableNextColumn();
+                        ds_imgui_toggle_pref("Armor Lv3", &g_pubgEspArmorLv3, @"pubg_armor_lv3");
+                        ImGui::EndTable();
+                    }
+
+                    ImGui::Spacing();
+                    if (ImGui::SliderFloat(en ? "Item Dist (m)" : "Tam Do (m)", &g_pubgItemMaxDistance, 30.0f, 300.0f, "%.0f m")) {
+                        [NSUserDefaults.standardUserDefaults setFloat:g_pubgItemMaxDistance forKey:@"pubg_item_dist"];
+                    }
+                    ImGui::EndTabItem();
+                }
+
+                if (ImGui::BeginTabItem(en ? "SETTINGS" : "CAI DAT")) {
+                    ImGui::TextUnformatted(en ? "Language / Ngon Ngu:" : "Ngon Ngu / Language:");
+                    if (ImGui::RadioButton("Tieng Viet", g_pubgLanguage == 0)) {
+                        g_pubgLanguage = 0;
+                        [NSUserDefaults.standardUserDefaults setInteger:0 forKey:@"pubg_language"];
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::RadioButton("English", g_pubgLanguage == 1)) {
+                        g_pubgLanguage = 1;
+                        [NSUserDefaults.standardUserDefaults setInteger:1 forKey:@"pubg_language"];
+                    }
+
+                    ImGui::Separator();
+                    int te = 0, tb = 0;
+                    ds_pubg_get_total_counts(&te, &tb);
+                    ImGui::Text("Renderer: Dear ImGui %s (SoftCG)", IMGUI_VERSION);
+                    ImGui::Text("Target: %s  |  Match: %s",
+                                ds_pubg_has_render_source() ? "Attached" : "Waiting",
+                                ds_pubg_has_active_match() ? "Active" : "Lobby/Idle");
+                    ImGui::Text("Around: %d Players, %d Bots", te, tb);
+                    ImGui::EndTabItem();
+                }
+                ImGui::EndTabBar();
+            }
+        }
+        ImGui::End();
+        if (!openFlag) {
+            shouldCollapse = YES;
+        }
     }
 
-    id<MTLCommandQueue> queue = ds_imgui_metal_queue();
-    if (!queue) return;
-
-    @autoreleasepool {
-        id<CAMetalDrawable> drawable = [metalLayer nextDrawable];
-        if (!drawable) return;
-
-        MTLRenderPassDescriptor *rpd = [MTLRenderPassDescriptor renderPassDescriptor];
-        rpd.colorAttachments[0].texture = drawable.texture;
-        rpd.colorAttachments[0].loadAction = MTLLoadActionClear;
-        rpd.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 0.0);
-        rpd.colorAttachments[0].storeAction = MTLStoreActionStore;
-
-        ImGui::SetCurrentContext(_imgui.ctx);
-        ImGuiIO &io = ImGui::GetIO();
-        double now = CACurrentMediaTime();
-        double dt = now - _imgui.lastTime;
-        if (dt <= 0.0 || dt > 0.25) dt = 1.0 / 60.0;
-        _imgui.lastTime = now;
-
-        io.DisplaySize = ImVec2((float)bsz.width, (float)bsz.height);
-        io.DisplayFramebufferScale = ImVec2((float)scale, (float)scale);
-        io.DeltaTime = (float)dt;
-
-        // Feed touch state with 1-frame tap guarantee.
-        io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
-        if (_pendingDown) {
-            io.AddMousePosEvent((float)_touchPos.x, (float)_touchPos.y);
-            io.AddMouseButtonEvent(0, true);
-            _pendingDown = NO;
-        } else if (_touchActive) {
-            io.AddMousePosEvent((float)_touchPos.x, (float)_touchPos.y);
-            io.AddMouseButtonEvent(0, true);
-        } else if (_pendingUp) {
-            io.AddMousePosEvent((float)_touchPos.x, (float)_touchPos.y);
-            io.AddMouseButtonEvent(0, false);
-            _pendingUp = NO;
-        } else {
-            io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
-            io.AddMouseButtonEvent(0, false);
-        }
-
-        ImGui_ImplMetal_NewFrame(rpd);
-        ImGui::NewFrame();
-
-        BOOL shouldCollapse = NO;
-        if (!_expanded) {
-            // Compact floating toggle pill filling this small CAMetalLayer.
-            ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f), ImGuiCond_Always);
-            ImGui::SetNextWindowSize(ImVec2((float)bsz.width, (float)bsz.height), ImGuiCond_Always);
-            ImGui::SetNextWindowBgAlpha(0.90f);
-            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f, 4.0f));
-            ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 12.0f);
-            ImGuiWindowFlags pillFlags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-                                         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-                                         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse;
-            if (ImGui::Begin("##DSFloatingPill", nullptr, pillFlags)) {
-                ImGui::Button("DARKPUBG [+]", ImVec2((float)bsz.width - 8.0f, (float)bsz.height - 8.0f));
-            }
-            ImGui::End();
-            ImGui::PopStyleVar(2);
-        } else {
-            // Expanded tabbed ImGui menu filling this bounded CAMetalLayer.
-            ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f), ImGuiCond_Always);
-            ImGui::SetNextWindowSize(ImVec2((float)bsz.width, (float)bsz.height), ImGuiCond_Always);
-
-            bool openFlag = true;
-            ImGuiWindowFlags menuFlags = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
-                                         ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
-            if (ImGui::Begin("DARKPUBG  |  ImGui Metal", &openFlag, menuFlags)) {
-                const bool en = (g_pubgLanguage == 1);
-                if (ImGui::BeginTabBar("##DSMenuTabs")) {
-                    // --- TAB 1: ESP ---
-                    if (ImGui::BeginTabItem(en ? "ESP" : "HIEN DICH")) {
-                        bool espOn = ds_hosted_esp_enabled();
-                        if (ImGui::Checkbox(en ? "Enable ESP" : "Bat ESP", &espOn)) {
-                            ds_hosted_esp_set_enabled(espOn);
-                        }
-                        ImGui::Separator();
-
-                        if (ImGui::BeginTable("##EspGrid", 2, ImGuiTableFlags_SizingStretchSame)) {
-                            ImGui::TableNextColumn();
-                            ds_imgui_toggle_pref(en ? "3D Box" : "Khung 3D", &g_pubgEspBox, @"pubg_box");
-                            ImGui::TableNextColumn();
-                            ds_imgui_toggle_pref(en ? "Draw Line" : "Duong Ke", &g_pubgEspLine, @"pubg_line");
-
-                            ImGui::TableNextColumn();
-                            ds_imgui_toggle_pref(en ? "Skeleton" : "Khung Xuong", &g_pubgEspSkeleton, @"pubg_skeleton");
-                            ImGui::TableNextColumn();
-                            ds_imgui_toggle_pref(en ? "Health Bar" : "Thanh Mau", &g_pubgEspHealth, @"pubg_health");
-
-                            ImGui::TableNextColumn();
-                            ds_imgui_toggle_pref(en ? "Player Name" : "Ten Dich", &g_pubgEspName, @"pubg_name");
-                            ImGui::TableNextColumn();
-                            ds_imgui_toggle_pref(en ? "Distance" : "Khoang Cach", &g_pubgEspDist, @"pubg_dist");
-
-                            ImGui::TableNextColumn();
-                            ds_imgui_toggle_pref(en ? "Enemy Count" : "Dem Dich", &g_pubgEspEnemyNumber, @"pubg_enemy_num");
-                            ImGui::TableNextColumn();
-                            ds_imgui_toggle_pref(en ? "Mini Radar" : "Radar Mini", &g_pubgEspRadar, @"pubg_radar");
-
-                            ImGui::TableNextColumn();
-                            ds_imgui_toggle_pref(en ? "Back Arrow" : "Mui Ten Sau", &g_pubgEspArrow, @"pubg_arrow");
-                            ImGui::TableNextColumn();
-                            ds_imgui_toggle_pref(en ? "Team ID" : "So Team", &g_pubgEspTeam, @"pubg_team");
-
-                            ImGui::TableNextColumn();
-                            ds_imgui_toggle_pref(en ? "Country Flag" : "Quoc Gia", &g_pubgEspFlag, @"pubg_flag");
-                            ImGui::TableNextColumn();
-                            ds_imgui_toggle_pref(en ? "Grenade" : "Canh Bao Bom", &g_pubgEspGrenade, @"pubg_grenade");
-                            ImGui::EndTable();
-                        }
-
-                        ImGui::Spacing();
-                        if (ImGui::SliderFloat(en ? "ESP Dist (m)" : "Tam Xa (m)", &g_dspubgMaxDistance, 50.0f, 500.0f, "%.0f m")) {
-                            [NSUserDefaults.standardUserDefaults setFloat:g_dspubgMaxDistance forKey:@"pubg_zoom_dist"];
-                        }
-                        if (ImGui::SliderFloat(en ? "Line Width" : "Do Day Net", &g_pubgEspThickness, 0.8f, 3.5f, "%.1f px")) {
-                            [NSUserDefaults.standardUserDefaults setFloat:g_pubgEspThickness forKey:@"pubg_thickness"];
-                        }
-
-                        ImGui::Spacing();
-                        if (ImGui::Button(en ? "Reset All Defaults" : "Khoi Phuc Mac Dinh", ImVec2(-1.0f, 28.0f))) {
-                            ds_imgui_reset_all_pubg_settings();
-                        }
-                        ImGui::EndTabItem();
-                    }
-
-                    // --- TAB 2: ITEMS ---
-                    if (ImGui::BeginTabItem(en ? "ITEMS" : "VAT PHAM")) {
-                        if (ImGui::BeginTable("##ItemsGrid", 2, ImGuiTableFlags_SizingStretchSame)) {
-                            ImGui::TableNextColumn();
-                            ds_imgui_toggle_pref(en ? "Vehicles" : "Xe Co", &g_pubgEspVehicle, @"pubg_vehicle");
-                            ImGui::TableNextColumn();
-                            ds_imgui_toggle_pref(en ? "Loot Crates" : "Hom Xac / Thinh", &g_pubgEspCrate, @"pubg_crate");
-
-                            ImGui::TableNextColumn();
-                            ds_imgui_toggle_pref("Flare Gun", &g_pubgEspFlareGun, @"pubg_flaregun");
-                            ImGui::TableNextColumn();
-                            ds_imgui_toggle_pref(en ? "Scopes" : "Ong Ngam", &g_pubgEspScope, @"pubg_scope");
-
-                            ImGui::TableNextColumn();
-                            ds_imgui_toggle_pref(en ? "Meds / Boost" : "Mau / Nuoc", &g_pubgEspDrug, @"pubg_drug");
-                            ImGui::TableNextColumn();
-                            ds_imgui_toggle_pref("Ammo", &g_pubgEspAmmo, @"pubg_ammo");
-
-                            ImGui::TableNextColumn();
-                            ds_imgui_toggle_pref("AR Rifles", &g_pubgEspWeaponAR, @"pubg_weapon_ar");
-                            ImGui::TableNextColumn();
-                            ds_imgui_toggle_pref("SMG", &g_pubgEspWeaponSMG, @"pubg_weapon_smg");
-
-                            ImGui::TableNextColumn();
-                            ds_imgui_toggle_pref("Shotgun", &g_pubgEspWeaponShotgun, @"pubg_weapon_shotgun");
-                            ImGui::TableNextColumn();
-                            ds_imgui_toggle_pref("Sniper / DMR", &g_pubgEspWeaponSniper, @"pubg_weapon_sniper");
-
-                            ImGui::TableNextColumn();
-                            ds_imgui_toggle_pref("Armor Lv1", &g_pubgEspArmorLv1, @"pubg_armor_lv1");
-                            ImGui::TableNextColumn();
-                            ds_imgui_toggle_pref("Armor Lv2", &g_pubgEspArmorLv2, @"pubg_armor_lv2");
-
-                            ImGui::TableNextColumn();
-                            ds_imgui_toggle_pref("Armor Lv3", &g_pubgEspArmorLv3, @"pubg_armor_lv3");
-                            ImGui::EndTable();
-                        }
-
-                        ImGui::Spacing();
-                        if (ImGui::SliderFloat(en ? "Item Dist (m)" : "Tam Do (m)", &g_pubgItemMaxDistance, 30.0f, 300.0f, "%.0f m")) {
-                            [NSUserDefaults.standardUserDefaults setFloat:g_pubgItemMaxDistance forKey:@"pubg_item_dist"];
-                        }
-                        ImGui::EndTabItem();
-                    }
-
-                    // --- TAB 3: SETTINGS ---
-                    if (ImGui::BeginTabItem(en ? "SETTINGS" : "CAI DAT")) {
-                        ImGui::TextUnformatted(en ? "Language / Ngon Ngu:" : "Ngon Ngu / Language:");
-                        if (ImGui::RadioButton("Tieng Viet", g_pubgLanguage == 0)) {
-                            g_pubgLanguage = 0;
-                            [NSUserDefaults.standardUserDefaults setInteger:0 forKey:@"pubg_language"];
-                        }
-                        ImGui::SameLine();
-                        if (ImGui::RadioButton("English", g_pubgLanguage == 1)) {
-                            g_pubgLanguage = 1;
-                            [NSUserDefaults.standardUserDefaults setInteger:1 forKey:@"pubg_language"];
-                        }
-
-                        ImGui::Separator();
-                        int te = 0, tb = 0;
-                        ds_pubg_get_total_counts(&te, &tb);
-                        ImGui::Text("Renderer: Dear ImGui %s (Metal)", IMGUI_VERSION);
-                        ImGui::Text("Target: %s  |  Match: %s",
-                                    ds_pubg_has_render_source() ? "Attached" : "Waiting",
-                                    ds_pubg_has_active_match() ? "Active" : "Lobby/Idle");
-                        ImGui::Text("Around: %d Players, %d Bots", te, tb);
-                        ImGui::EndTabItem();
-                    }
-                    ImGui::EndTabBar();
-                }
-            }
-            ImGui::End();
-            if (!openFlag) {
-                shouldCollapse = YES;
-            }
-        }
-
-        ImGui::Render();
-        id<MTLCommandBuffer> cb = [queue commandBuffer];
-        id<MTLRenderCommandEncoder> enc = [cb renderCommandEncoderWithDescriptor:rpd];
-        ImGui_ImplMetal_RenderDrawData(ImGui::GetDrawData(), cb, enc);
-        [enc endEncoding];
-        [cb presentDrawable:drawable];
-        [cb commit];
-        _imgui.clearedTransparent = false;
-        if (shouldCollapse) {
-            self.expanded = NO;
-        }
+    _imgui.endFrameToLayer(self.layer);
+    if (shouldCollapse) {
+        self.expanded = NO;
     }
 }
 

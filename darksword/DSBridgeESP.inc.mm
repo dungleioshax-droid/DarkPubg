@@ -612,7 +612,7 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
 
 - (void)dsRenderImGuiMenuFrame {
     if (_menuView) {
-        [_menuView renderMenuFrame];
+        [_menuView refreshStatusIfExpanded];
     }
 }
 
@@ -978,20 +978,19 @@ static void ds_hosted_apply_orientation(UIInterfaceOrientation orientation, doub
     }
 }
 
-#pragma mark - PUBG ESP render (Metal + Dear ImGui)
+#pragma mark - PUBG ESP render (Background-Safe Dear ImGui SoftCG)
 
-static DSMetalCanvasView *g_hostedESPMetalView = nil;
-static DSImGuiMetalState g_hostedESPImGui;
+static DSImGuiSoftCanvas g_hostedESPImGui;
 
 static void ds_hosted_pubg_hide_all(void) {
-    if (g_hostedESPMetalView) {
-        g_hostedESPImGui.clearTransparent(g_hostedESPMetalView.metalLayer);
+    if (g_hostedLayer && g_hostedLayer.contents != nil) {
+        g_hostedLayer.contents = nil;
     }
 }
 
 static void ds_hosted_apply_pubg(void) {
     @try {
-        if (!g_hostedLayer || !g_hostedESPMetalView) return;
+        if (!g_hostedLayer) return;
         if (!ds_hosted_esp_enabled()) {
             ds_hosted_pubg_hide_all();
             return;
@@ -1035,58 +1034,18 @@ static void ds_hosted_apply_pubg(void) {
 
         const float width = (float)CGRectGetWidth(g_hostedLayer.bounds);
         const float height = (float)CGRectGetHeight(g_hostedLayer.bounds);
-        if (width < 1.0f || height < 1.0f) return;
-
-        if (!g_hostedESPImGui.ensureInit(12.0f)) return;
-        id<MTLCommandQueue> queue = ds_imgui_metal_queue();
-        if (!queue) return;
-
-        CAMetalLayer *metalLayer = g_hostedESPMetalView.metalLayer;
-        CGFloat scale = UIScreen.mainScreen.scale;
-        if (metalLayer.contentsScale != scale) metalLayer.contentsScale = scale;
-        CGSize dsz = CGSizeMake(round(width * scale), round(height * scale));
-        if (!CGSizeEqualToSize(metalLayer.drawableSize, dsz)) {
-            metalLayer.drawableSize = dsz;
+        if (width < 4.0f || height < 4.0f) {
+            ds_hosted_pubg_hide_all();
+            return;
         }
 
-        @autoreleasepool {
-            id<CAMetalDrawable> drawable = [metalLayer nextDrawable];
-            if (!drawable) return;
-
-            MTLRenderPassDescriptor *rpd = [MTLRenderPassDescriptor renderPassDescriptor];
-            rpd.colorAttachments[0].texture = drawable.texture;
-            rpd.colorAttachments[0].loadAction = MTLLoadActionClear;
-            rpd.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 0.0);
-            rpd.colorAttachments[0].storeAction = MTLStoreActionStore;
-
-            ImGui::SetCurrentContext(g_hostedESPImGui.ctx);
-            ImGuiIO &io = ImGui::GetIO();
-            double now = CACurrentMediaTime();
-            double dt = now - g_hostedESPImGui.lastTime;
-            if (dt <= 0.0 || dt > 0.25) dt = 1.0 / 60.0;
-            g_hostedESPImGui.lastTime = now;
-
-            io.DisplaySize = ImVec2(width, height);
-            io.DisplayFramebufferScale = ImVec2((float)scale, (float)scale);
-            io.DeltaTime = (float)dt;
-
-            ImGui_ImplMetal_NewFrame(rpd);
-            ImGui::NewFrame();
-
-            ImDrawList *dl = ImGui::GetBackgroundDrawList();
-            ds_imgui_draw_pubg_esp(dl, width, height,
-                                   players, count, totalEnemies, totalBots,
-                                   items, itemCount, grenades, grenadeCount);
-
-            ImGui::Render();
-            id<MTLCommandBuffer> cb = [queue commandBuffer];
-            id<MTLRenderCommandEncoder> enc = [cb renderCommandEncoderWithDescriptor:rpd];
-            ImGui_ImplMetal_RenderDrawData(ImGui::GetDrawData(), cb, enc);
-            [enc endEncoding];
-            [cb presentDrawable:drawable];
-            [cb commit];
-            g_hostedESPImGui.clearedTransparent = false;
-        }
+        if (!g_hostedESPImGui.ctx && !g_hostedESPImGui.init(1.5f, 12.0f)) return;
+        g_hostedESPImGui.beginFrame(width, height);
+        ImDrawList *dl = ImGui::GetBackgroundDrawList();
+        ds_imgui_draw_pubg_esp(dl, width, height,
+                               players, count, totalEnemies, totalBots,
+                               items, itemCount, grenades, grenadeCount);
+        g_hostedESPImGui.endFrameToLayer(g_hostedLayer);
     } @catch (NSException *ex) {
         (void)ex;
     }
@@ -1246,10 +1205,11 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
     window.windowLevel = 10000010.0;
     DSESPHostedViewController *rootVC = [[DSESPHostedViewController alloc] init];
     window.rootViewController = rootVC;
-    DSMetalCanvasView *espView = [[DSMetalCanvasView alloc] initWithFrame:content];
-    [espView configureMetalLayer];
+    UIView *espView = [[UIView alloc] initWithFrame:content];
     espView.userInteractionEnabled = NO;
+    espView.opaque = NO;
     espView.clipsToBounds = YES;
+    espView.backgroundColor = UIColor.clearColor;
     [rootVC.view addSubview:espView];
     window.hidden = NO;
     [window makeKeyAndVisible];  // forces the render-server context to exist
@@ -1262,9 +1222,9 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
 
     g_hostedWindow = window;
     g_hostedESPView = espView;
-    g_hostedESPMetalView = espView;
     g_hostedLayer = espView.layer;
-    g_hostedESPImGui.ensureInit(12.0f);
+    g_hostedLayer.contents = nil;
+    g_hostedESPImGui.init(1.5f, 12.0f);
     ds_imgui_load_pubg_defaults_once();
 
     g_hostedLayerReady.store(true, std::memory_order_release);
@@ -1457,8 +1417,8 @@ static void ds_hosted_overlay_stop(void) {
         [g_hostedDisplayLink invalidate];
         g_hostedDisplayLink = nil;
         g_hostedDisplayLinkDriver = nil;
-        g_hostedESPImGui.shutdown();
-        g_hostedESPMetalView = nil;
+        g_hostedESPImGui.destroy();
+        if (g_hostedLayer) g_hostedLayer.contents = nil;
         g_hostedWindow.hidden = YES;
         g_hostedWindow = nil;   // drops the window + its hosted context
         g_hostedESPView = nil;
