@@ -3343,7 +3343,7 @@ static void ds_pubg_tick_impl(void) {
             }
         } else {
             uint8_t aHidden = ds_pubg_read_u8(pawn + 0xE8ULL);
-            if (aHidden & 0x1) return false;
+            if (!psHint && (aHidden & 0x1)) return false;
             if (!ds_pubg_read(pawn + kDSPUBGCharacterHealthOffset, healthBlock, sizeof(healthBlock))) {
                 return false;
             }
@@ -4518,7 +4518,7 @@ static void ds_pubg_tick_impl(void) {
         uint64_t playerArrayData = ds_pubg_read_ptr(gameState + kDSPUBGGameStatePlayerArrayOffset);
         uint32_t playerCount = ds_pubg_read_u32(gameState + kDSPUBGGameStatePlayerArrayOffset + 8);
         if (playerArrayData && playerCount > 0) {
-            if (playerCount > 128) playerCount = 128;
+            if (playerCount > 200) playerCount = 200;
             std::vector<uint64_t> playerStates(playerCount, 0);
             if (ds_pubg_read(playerArrayData, playerStates.data(), playerCount * sizeof(uint64_t))) {
                 paEntries.reserve(playerCount);
@@ -4576,7 +4576,7 @@ static void ds_pubg_tick_impl(void) {
                 arrAddr = cluster + 0x28ULL;
             }
             if (!ds_pubg_actors_array_at(arrAddr, &actorsData, &actorsCount) ||
-                actorsCount == 0 || actorsCount > 8192) {
+                actorsCount == 0 || actorsCount > 20000) {
                 return;
             }
         } else {
@@ -4587,7 +4587,7 @@ static void ds_pubg_tick_impl(void) {
             if (isPersistent) {
                 g_dspubgLastActorsCount = (int)actorsCount;
             }
-            if (actorsCount > 8192) actorsCount = 8192;
+            if (actorsCount > 20000) actorsCount = 20000;
             static std::vector<uint64_t> s_levelActors;
             if (s_levelActors.size() < actorsCount) s_levelActors.resize(actorsCount);
             if (ds_pubg_read(actorsData, s_levelActors.data(), actorsCount * sizeof(uint64_t))) {
@@ -4644,7 +4644,7 @@ static void ds_pubg_tick_impl(void) {
         }
     }
 
-    static const uint32_t kDSPUBGFullScanInterval = 20;
+    static const uint32_t kDSPUBGFullScanInterval = 8;
     bool needFullLevelScan = ((s_levelScanTick++ % kDSPUBGFullScanInterval) == 0);
     if (needFullLevelScan && level) {
         s_trackedLevelVehicles.clear();
@@ -4677,7 +4677,7 @@ static void ds_pubg_tick_impl(void) {
     } else {
         if (g_dspubgLevelActorsOff && s_cachedWorldLevelCount > 1) {
             uint32_t subCount = s_cachedWorldLevelCount - 1;
-            uint32_t batch = subCount < 6 ? subCount : 6;
+            uint32_t batch = subCount < 12 ? subCount : 12;
             for (uint32_t b = 0; b < batch; b++) {
                 uint32_t li = 1 + ((s_sublevelCursor - 1 + b) % subCount);
                 collectActorsFromLevel(s_cachedWorldLevels[li], false);

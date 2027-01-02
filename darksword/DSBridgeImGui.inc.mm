@@ -816,7 +816,7 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
     const ImU32 colHpRed      = IM_COL32(255, 55, 55, 255);
     const ImU32 colWhite      = IM_COL32(255, 255, 255, 255);
 
-    const int drawCount = (count > 48) ? 48 : count;
+    const int drawCount = count;
     for (int i = 0; i < drawCount; i++) {
         const DSPUBGProjectedPlayer &p = players[i];
         const bool outsideBounds = (p.screenX < -150.0f || p.screenX > width + 150.0f ||
@@ -824,7 +824,7 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
         const bool isOffScreen = (!p.isVisible || outsideBounds || p.boxWidth <= 0.0f || p.boxHeight <= 0.0f);
 
         if (isOffScreen) {
-            if (g_pubgEspArrow && p.camRelZ <= 0.0f) {
+            if (g_pubgEspArrow) {
                 float dirX = p.camRelX;
                 float dirY = -p.camRelZ;
                 float h = hypotf(dirX, dirY);
