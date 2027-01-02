@@ -123,44 +123,53 @@ static void ds_imgui_reset_all_pubg_settings(void) {
 
 static void ds_imgui_apply_dark_style(ImGuiStyle &s) {
     ImGui::StyleColorsDark(&s);
-    s.WindowRounding = 12.0f;
-    s.ChildRounding = 8.0f;
-    s.FrameRounding = 7.0f;
-    s.GrabRounding = 7.0f;
-    s.PopupRounding = 8.0f;
-    s.ScrollbarRounding = 8.0f;
-    s.TabRounding = 7.0f;
+    s.WindowRounding = 6.0f;
+    s.ChildRounding = 4.0f;
+    s.FrameRounding = 2.0f;
+    s.GrabRounding = 1.0f;
+    s.PopupRounding = 4.0f;
+    s.ScrollbarRounding = 4.0f;
+    s.TabRounding = 3.0f;
     s.WindowBorderSize = 1.0f;
+    s.ChildBorderSize = 1.0f;
     s.FrameBorderSize = 0.0f;
-    s.WindowPadding = ImVec2(10.0f, 10.0f);
-    s.FramePadding = ImVec2(8.0f, 6.0f);
-    s.ItemSpacing = ImVec2(8.0f, 7.0f);
-    s.TouchExtraPadding = ImVec2(4.0f, 4.0f);
-    s.ScrollbarSize = 14.0f;
-    s.GrabMinSize = 16.0f;
+    s.WindowTitleAlign = ImVec2(0.5f, 0.5f);
+    s.WindowPadding = ImVec2(8.0f, 8.0f);
+    s.FramePadding = ImVec2(6.0f, 4.0f);
+    s.ItemSpacing = ImVec2(6.0f, 5.0f);
+    s.TouchExtraPadding = ImVec2(3.0f, 3.0f);
+    s.ScrollbarSize = 10.0f;
+    s.GrabMinSize = 10.0f;
 
     ImVec4 *c = s.Colors;
-    c[ImGuiCol_WindowBg]         = ImVec4(0.06f, 0.08f, 0.12f, 0.92f);
-    c[ImGuiCol_ChildBg]          = ImVec4(0.08f, 0.10f, 0.15f, 0.65f);
-    c[ImGuiCol_Border]           = ImVec4(0.32f, 0.64f, 1.00f, 0.40f);
-    c[ImGuiCol_TitleBg]          = ImVec4(0.07f, 0.10f, 0.16f, 0.96f);
-    c[ImGuiCol_TitleBgActive]    = ImVec4(0.09f, 0.14f, 0.22f, 0.98f);
-    c[ImGuiCol_FrameBg]          = ImVec4(0.14f, 0.18f, 0.26f, 0.88f);
-    c[ImGuiCol_FrameBgHovered]   = ImVec4(0.20f, 0.28f, 0.40f, 0.95f);
-    c[ImGuiCol_FrameBgActive]    = ImVec4(0.24f, 0.48f, 0.88f, 0.95f);
-    c[ImGuiCol_CheckMark]        = ImVec4(0.20f, 0.85f, 1.00f, 1.00f);
-    c[ImGuiCol_SliderGrab]       = ImVec4(0.22f, 0.72f, 1.00f, 1.00f);
-    c[ImGuiCol_SliderGrabActive] = ImVec4(0.38f, 0.84f, 1.00f, 1.00f);
-    c[ImGuiCol_Button]           = ImVec4(0.14f, 0.20f, 0.30f, 0.94f);
-    c[ImGuiCol_ButtonHovered]    = ImVec4(0.20f, 0.34f, 0.54f, 0.96f);
-    c[ImGuiCol_ButtonActive]     = ImVec4(0.16f, 0.54f, 0.94f, 1.00f);
-    c[ImGuiCol_Tab]              = ImVec4(0.10f, 0.14f, 0.21f, 0.90f);
-    c[ImGuiCol_TabHovered]       = ImVec4(0.20f, 0.44f, 0.78f, 0.95f);
-    c[ImGuiCol_TabSelected]      = ImVec4(0.16f, 0.52f, 0.92f, 1.00f);
-    c[ImGuiCol_Header]           = ImVec4(0.16f, 0.44f, 0.78f, 0.75f);
-    c[ImGuiCol_HeaderHovered]    = ImVec4(0.22f, 0.54f, 0.92f, 0.88f);
-    c[ImGuiCol_HeaderActive]     = ImVec4(0.24f, 0.60f, 1.00f, 1.00f);
-    c[ImGuiCol_Text]             = ImVec4(0.95f, 0.97f, 1.00f, 1.00f);
+    c[ImGuiCol_WindowBg]         = ImVec4(0.08f, 0.08f, 0.08f, 0.88f);
+    c[ImGuiCol_ChildBg]          = ImVec4(0.06f, 0.06f, 0.06f, 0.55f);
+    c[ImGuiCol_PopupBg]          = ImVec4(0.10f, 0.10f, 0.10f, 0.94f);
+    c[ImGuiCol_Border]           = ImVec4(0.30f, 0.30f, 0.30f, 0.85f);
+    c[ImGuiCol_BorderShadow]     = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
+    c[ImGuiCol_TitleBg]          = ImVec4(0.18f, 0.18f, 0.18f, 0.96f);
+    c[ImGuiCol_TitleBgActive]    = ImVec4(0.18f, 0.18f, 0.18f, 0.98f);
+    c[ImGuiCol_TitleBgCollapsed] = ImVec4(0.14f, 0.14f, 0.14f, 0.90f);
+    c[ImGuiCol_FrameBg]          = ImVec4(0.24f, 0.24f, 0.24f, 0.92f);
+    c[ImGuiCol_FrameBgHovered]   = ImVec4(0.30f, 0.30f, 0.30f, 0.96f);
+    c[ImGuiCol_FrameBgActive]    = ImVec4(0.36f, 0.36f, 0.36f, 1.00f);
+    c[ImGuiCol_CheckMark]        = ImVec4(1.00f, 1.00f, 1.00f, 1.00f);
+    c[ImGuiCol_SliderGrab]       = ImVec4(0.24f, 0.52f, 0.94f, 1.00f);
+    c[ImGuiCol_SliderGrabActive] = ImVec4(0.32f, 0.60f, 1.00f, 1.00f);
+    c[ImGuiCol_Button]           = ImVec4(0.24f, 0.24f, 0.24f, 0.94f);
+    c[ImGuiCol_ButtonHovered]    = ImVec4(0.32f, 0.32f, 0.32f, 0.98f);
+    c[ImGuiCol_ButtonActive]     = ImVec4(0.42f, 0.42f, 0.42f, 1.00f);
+    c[ImGuiCol_Tab]              = ImVec4(0.18f, 0.18f, 0.18f, 0.95f);
+    c[ImGuiCol_TabHovered]       = ImVec4(0.35f, 0.35f, 0.35f, 0.98f);
+    c[ImGuiCol_TabSelected]      = ImVec4(0.45f, 0.45f, 0.45f, 0.98f);
+    c[ImGuiCol_Header]           = ImVec4(0.26f, 0.26f, 0.26f, 0.90f);
+    c[ImGuiCol_HeaderHovered]    = ImVec4(0.34f, 0.34f, 0.34f, 0.95f);
+    c[ImGuiCol_HeaderActive]     = ImVec4(0.42f, 0.42f, 0.42f, 1.00f);
+    c[ImGuiCol_Separator]        = ImVec4(0.30f, 0.30f, 0.30f, 0.75f);
+    c[ImGuiCol_ScrollbarBg]      = ImVec4(0.08f, 0.08f, 0.08f, 0.60f);
+    c[ImGuiCol_ScrollbarGrab]    = ImVec4(0.32f, 0.32f, 0.32f, 0.90f);
+    c[ImGuiCol_Text]             = ImVec4(0.94f, 0.94f, 0.94f, 1.00f);
+    c[ImGuiCol_TextDisabled]     = ImVec4(0.55f, 0.55f, 0.55f, 1.00f);
 }
 
 struct DSImGuiSoftCanvas {
@@ -899,6 +908,8 @@ static bool ds_imgui_toggle_pref(const char *label, BOOL *flag, NSString *key) {
 @implementation DSImGuiMenuView {
     DSImGuiSoftCanvas _imgui;
     int _activeTab;
+    int _espSubTab;
+    int _espVisualSubTab;
     CGPoint _pillOrigin;
     BOOL _pillOriginSet;
     CGPoint _panelOrigin;
@@ -923,8 +934,11 @@ static const CGFloat kDSPillH = 36.0;
         self.multipleTouchEnabled = NO;
         _pillOrigin = CGPointMake(14.0, 52.0);
         _pillOriginSet = YES;
+        _activeTab = 1; // Default to ESP tab
+        _espSubTab = 0;
+        _espVisualSubTab = 0;
         ds_imgui_load_pubg_defaults_once();
-        _imgui.init(2.0f, 13.5f);
+        _imgui.init(2.0f, 12.0f);
         [self renderMenuNow];
     }
     return self;
@@ -936,15 +950,15 @@ static const CGFloat kDSPillH = 36.0;
 
     CGRect target;
     if (_expanded) {
-        CGFloat w = MIN(360.0, CGRectGetWidth(sb) - 24.0);
-        CGFloat h = MIN(330.0, CGRectGetHeight(sb) - 36.0);
+        CGFloat w = MIN(620.0, CGRectGetWidth(sb) - 32.0);
+        CGFloat h = MIN(350.0, CGRectGetHeight(sb) - 26.0);
         if (!_panelOriginSet) {
             _panelOrigin = CGPointMake((CGRectGetWidth(sb) - w) * 0.5,
                                        (CGRectGetHeight(sb) - h) * 0.5);
             _panelOriginSet = YES;
         }
         _panelOrigin.x = MAX(8.0, MIN(_panelOrigin.x, CGRectGetWidth(sb) - w - 8.0));
-        _panelOrigin.y = MAX(8.0, MIN(_panelOrigin.y, CGRectGetHeight(sb) - h - 8.0));
+        _panelOrigin.y = MAX(6.0, MIN(_panelOrigin.y, CGRectGetHeight(sb) - h - 6.0));
         target = CGRectMake(round(_panelOrigin.x), round(_panelOrigin.y), round(w), round(h));
     } else {
         if (!_pillOriginSet) {
@@ -1073,7 +1087,7 @@ static const CGFloat kDSPillH = 36.0;
     if (self.hidden) return;
     CGSize bsz = self.bounds.size;
     if (bsz.width < 4.0 || bsz.height < 4.0) return;
-    if (!_imgui.ctx && !_imgui.init(2.0f, 13.5f)) return;
+    if (!_imgui.ctx && !_imgui.init(2.0f, 12.0f)) return;
 
     _imgui.beginFrame((float)bsz.width, (float)bsz.height);
 
@@ -1081,14 +1095,14 @@ static const CGFloat kDSPillH = 36.0;
     if (!_expanded) {
         ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f), ImGuiCond_Always);
         ImGui::SetNextWindowSize(ImVec2((float)bsz.width, (float)bsz.height), ImGuiCond_Always);
-        ImGui::SetNextWindowBgAlpha(0.92f);
+        ImGui::SetNextWindowBgAlpha(0.88f);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f, 4.0f));
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 12.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
         ImGuiWindowFlags pillFlags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                                      ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse;
         if (ImGui::Begin("##DSFloatingPill", nullptr, pillFlags)) {
-            ImGui::Button("DARKPUBG [+]", ImVec2((float)bsz.width - 8.0f, (float)bsz.height - 8.0f));
+            ImGui::Button("DarkPubg", ImVec2((float)bsz.width - 8.0f, (float)bsz.height - 8.0f));
         }
         ImGui::End();
         ImGui::PopStyleVar(2);
@@ -1098,155 +1112,295 @@ static const CGFloat kDSPillH = 36.0;
 
         bool openFlag = true;
         ImGuiWindowFlags menuFlags = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
-                                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
-        if (ImGui::Begin("DARKPUBG  |  ImGui", &openFlag, menuFlags)) {
+                                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
+                                     ImGuiWindowFlags_NoScrollbar;
+        if (ImGui::Begin("DarkPubg iOS PUBG MOBILE - 4.2.0", &openFlag, menuFlags)) {
             const bool en = (g_pubgLanguage == 1);
 
-            // Explicit 3-button tab row (100% reliable on touchscreen)
+            // Top 5-tab navigation bar (VN Prime style: charcoal inactive, silver-gray active)
             const float availW = ImGui::GetContentRegionAvail().x;
             const float tabGap = 6.0f;
-            const float tabW = (availW - tabGap * 2.0f) / 3.0f;
-            const char *tabLabels[3] = {
-                en ? "ESP" : "HIEN DICH",
-                en ? "ITEMS" : "VAT PHAM",
-                en ? "SETTINGS" : "CAI DAT"
+            const float tabW = (availW - tabGap * 4.0f) / 5.0f;
+            const char *tabLabels[5] = {
+                "Mainpage",
+                "ESP",
+                "Aimbot",
+                "Memory",
+                "Settings"
             };
-            for (int ti = 0; ti < 3; ti++) {
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+            for (int ti = 0; ti < 5; ti++) {
                 if (ti > 0) ImGui::SameLine(0.0f, tabGap);
                 bool active = (_activeTab == ti);
-                if (active) {
-                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.52f, 0.94f, 1.00f));
-                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.58f, 0.98f, 1.00f));
-                }
-                if (ImGui::Button(tabLabels[ti], ImVec2(tabW, 26.0f))) {
+                ImGui::PushStyleColor(ImGuiCol_Button,
+                                      active ? ImVec4(0.45f, 0.45f, 0.45f, 0.98f)
+                                             : ImVec4(0.18f, 0.18f, 0.18f, 0.95f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
+                                      active ? ImVec4(0.50f, 0.50f, 0.50f, 1.00f)
+                                             : ImVec4(0.28f, 0.28f, 0.28f, 0.98f));
+                if (ImGui::Button(tabLabels[ti], ImVec2(tabW, 24.0f))) {
                     _activeTab = ti;
                 }
-                if (active) {
-                    ImGui::PopStyleColor(2);
-                }
+                ImGui::PopStyleColor(2);
             }
-            ImGui::Separator();
+            ImGui::PopStyleVar();
 
-            // Live compact status line so target/match/count state is always visible
-            char dbgBuf[128] = {};
-            ds_pubg_copy_debug_status(dbgBuf, sizeof(dbgBuf));
-            ImGui::TextColored(ImVec4(0.55f, 0.85f, 1.00f, 1.00f), "%s", dbgBuf);
-            ImGui::Separator();
+            // Outer framed body container
+            if (ImGui::BeginChild("##DSPrimeBody", ImVec2(0.0f, 0.0f), true)) {
+                char dbgBuf[128] = {};
+                ds_pubg_copy_debug_status(dbgBuf, sizeof(dbgBuf));
 
-            if (ImGui::BeginChild("##DSTabBody", ImVec2(0.0f, 0.0f), false)) {
+                // =============================================================
+                // TAB 0: MAINPAGE
+                // =============================================================
                 if (_activeTab == 0) {
-                    bool espOn = ds_hosted_esp_enabled();
-                    if (ImGui::Checkbox(en ? "Enable ESP" : "Bat ESP", &espOn)) {
-                        ds_hosted_esp_set_enabled(espOn);
-                    }
+                    int te = 0, tb = 0;
+                    ds_pubg_get_total_counts(&te, &tb);
+                    ImGui::Text("Target: %s   |   Match: %s   |   Around: %dP / %dB",
+                                ds_pubg_has_render_source() ? "Attached" : "Waiting",
+                                ds_pubg_has_active_match() ? "In Match" : "Not in match",
+                                te, tb);
                     ImGui::Separator();
-
-                    if (ImGui::BeginTable("##EspGrid", 2, ImGuiTableFlags_SizingStretchSame)) {
-                        ImGui::TableNextColumn();
-                        ds_imgui_toggle_pref(en ? "3D Box" : "Khung 3D", &g_pubgEspBox, @"pubg_box");
-                        ImGui::TableNextColumn();
-                        ds_imgui_toggle_pref(en ? "Draw Line" : "Duong Ke", &g_pubgEspLine, @"pubg_line");
-
-                        ImGui::TableNextColumn();
-                        ds_imgui_toggle_pref(en ? "Skeleton" : "Khung Xuong", &g_pubgEspSkeleton, @"pubg_skeleton");
-                        ImGui::TableNextColumn();
-                        ds_imgui_toggle_pref(en ? "Health Bar" : "Thanh Mau", &g_pubgEspHealth, @"pubg_health");
-
-                        ImGui::TableNextColumn();
-                        ds_imgui_toggle_pref(en ? "Player Name" : "Ten Dich", &g_pubgEspName, @"pubg_name");
-                        ImGui::TableNextColumn();
-                        ds_imgui_toggle_pref(en ? "Distance" : "Khoang Cach", &g_pubgEspDist, @"pubg_dist");
-
-                        ImGui::TableNextColumn();
-                        ds_imgui_toggle_pref(en ? "Enemy Count" : "Dem Dich", &g_pubgEspEnemyNumber, @"pubg_enemy_num");
-                        ImGui::TableNextColumn();
-                        ds_imgui_toggle_pref(en ? "Mini Radar" : "Radar Mini", &g_pubgEspRadar, @"pubg_radar");
-
-                        ImGui::TableNextColumn();
-                        ds_imgui_toggle_pref(en ? "Back Arrow" : "Mui Ten Sau", &g_pubgEspArrow, @"pubg_arrow");
-                        ImGui::TableNextColumn();
-                        ds_imgui_toggle_pref(en ? "Team ID" : "So Team", &g_pubgEspTeam, @"pubg_team");
-
-                        ImGui::TableNextColumn();
-                        ds_imgui_toggle_pref(en ? "Country Flag" : "Quoc Gia", &g_pubgEspFlag, @"pubg_flag");
-                        ImGui::TableNextColumn();
-                        ds_imgui_toggle_pref(en ? "Grenade" : "Canh Bao Bom", &g_pubgEspGrenade, @"pubg_grenade");
-                        ImGui::EndTable();
+                    if (ImGui::BeginChild("##DSMainLog", ImVec2(0.0f, -32.0f), true)) {
+                        ImGui::TextColored(ImVec4(1.00f, 0.92f, 0.25f, 1.00f), "System");
+                        ImGui::TextWrapped("Welcome to DarkPubg iOS (Dear ImGui %s SoftCG).", IMGUI_VERSION);
+                        ImGui::TextColored(ImVec4(0.65f, 0.65f, 0.65f, 1.00f), "Status: %s", dbgBuf);
+                        ImGui::Separator();
+                        ImGui::TextColored(ImVec4(1.00f, 0.92f, 0.25f, 1.00f), "System");
+                        ImGui::TextWrapped("%s", en
+                            ? "Use the ESP tab to toggle visuals, radar, vehicles, and loot."
+                            : "Chon tab ESP de bat/tat hien dich, radar, xe va vat pham.");
                     }
+                    ImGui::EndChild();
+                    ImGui::TextColored(ImVec4(0.60f, 0.60f, 0.60f, 1.00f), "Live: %s", dbgBuf);
+                }
+                // =============================================================
+                // TAB 1: ESP (Left toggle column + Right sub-tab detail panel)
+                // =============================================================
+                else if (_activeTab == 1) {
+                    const float bodyW = ImGui::GetContentRegionAvail().x;
+                    const float leftW = floorf(bodyW * 0.36f);
+
+                    // Left Column: Checkbox List
+                    if (ImGui::BeginChild("##DSEspLeft", ImVec2(leftW, 0.0f), true)) {
+                        bool espOn = ds_hosted_esp_enabled();
+                        if (ImGui::Checkbox(en ? "Enable ESP" : "Enable ESP", &espOn)) {
+                            ds_hosted_esp_set_enabled(espOn);
+                        }
+                        ds_imgui_toggle_pref("Show name enemy", &g_pubgEspName, @"pubg_name");
+                        ds_imgui_toggle_pref("Show skeleton enemy", &g_pubgEspSkeleton, @"pubg_skeleton");
+                        ds_imgui_toggle_pref("Show line", &g_pubgEspLine, @"pubg_line");
+                        ds_imgui_toggle_pref("Show distance enemy", &g_pubgEspDist, @"pubg_dist");
+                        ds_imgui_toggle_pref("Show health", &g_pubgEspHealth, @"pubg_health");
+                        ds_imgui_toggle_pref("Show box", &g_pubgEspBox, @"pubg_box");
+                        ds_imgui_toggle_pref("Show item in box", &g_pubgEspCrate, @"pubg_crate");
+                        ds_imgui_toggle_pref("Show vehicles", &g_pubgEspVehicle, @"pubg_vehicle");
+                        ds_imgui_toggle_pref("Show total enemy", &g_pubgEspEnemyNumber, @"pubg_enemy_num");
+                        ds_imgui_toggle_pref("Show bomb alerts", &g_pubgEspGrenade, @"pubg_grenade");
+                        ds_imgui_toggle_pref("Show radar", &g_pubgEspRadar, @"pubg_radar");
+                        ds_imgui_toggle_pref("Show back arrow", &g_pubgEspArrow, @"pubg_arrow");
+                    }
+                    ImGui::EndChild();
+
+                    ImGui::SameLine(0.0f, 8.0f);
+
+                    // Right Column: Sub-tabs + Detail controls
+                    if (ImGui::BeginChild("##DSEspRight", ImVec2(0.0f, 0.0f), true)) {
+                        const char *subTabs[4] = { "Visual ESP", "Grenade", "Vehicles", "Items" };
+                        for (int si = 0; si < 4; si++) {
+                            if (si > 0) ImGui::SameLine(0.0f, 4.0f);
+                            bool sAct = (_espSubTab == si);
+                            ImGui::PushStyleColor(ImGuiCol_Button,
+                                                  sAct ? ImVec4(0.32f, 0.32f, 0.32f, 1.00f)
+                                                       : ImVec4(0.14f, 0.14f, 0.14f, 0.90f));
+                            if (ImGui::Button(subTabs[si], ImVec2(0.0f, 22.0f))) {
+                                _espSubTab = si;
+                            }
+                            ImGui::PopStyleColor();
+                        }
+                        ImGui::Separator();
+
+                        if (_espSubTab == 0) {
+                            const char *visTabs[5] = { "Name", "Skeleton", "Distance", "Health", "Radar" };
+                            for (int vi = 0; vi < 5; vi++) {
+                                if (vi > 0) ImGui::SameLine(0.0f, 4.0f);
+                                bool vAct = (_espVisualSubTab == vi);
+                                ImGui::PushStyleColor(ImGuiCol_Button,
+                                                      vAct ? ImVec4(0.32f, 0.32f, 0.32f, 1.00f)
+                                                           : ImVec4(0.13f, 0.13f, 0.13f, 0.85f));
+                                if (ImGui::Button(visTabs[vi], ImVec2(0.0f, 20.0f))) {
+                                    _espVisualSubTab = vi;
+                                }
+                                ImGui::PopStyleColor();
+                            }
+                            ImGui::Separator();
+
+                            if (_espVisualSubTab == 0) {
+                                ds_imgui_toggle_pref("Show nation enemy", &g_pubgEspFlag, @"pubg_flag");
+                                ds_imgui_toggle_pref("Show ID enemy", &g_pubgEspTeam, @"pubg_team");
+                                ImGui::Spacing();
+                                if (ImGui::SliderFloat("Line thickness", &g_pubgEspThickness, 0.8f, 3.5f, "%.2f")) {
+                                    [NSUserDefaults.standardUserDefaults setFloat:g_pubgEspThickness forKey:@"pubg_thickness"];
+                                }
+                                if (ImGui::SliderFloat("Max distance", &g_dspubgMaxDistance, 50.0f, 500.0f, "%.0fm")) {
+                                    [NSUserDefaults.standardUserDefaults setFloat:g_dspubgMaxDistance forKey:@"pubg_zoom_dist"];
+                                }
+                            } else if (_espVisualSubTab == 1) {
+                                ds_imgui_toggle_pref("Show skeleton enemy", &g_pubgEspSkeleton, @"pubg_skeleton");
+                                ds_imgui_toggle_pref("Show 3D box", &g_pubgEspBox, @"pubg_box");
+                                if (ImGui::SliderFloat("Bone thickness", &g_pubgEspThickness, 0.8f, 3.5f, "%.2f")) {
+                                    [NSUserDefaults.standardUserDefaults setFloat:g_pubgEspThickness forKey:@"pubg_thickness"];
+                                }
+                            } else if (_espVisualSubTab == 2) {
+                                ds_imgui_toggle_pref("Show distance enemy", &g_pubgEspDist, @"pubg_dist");
+                                if (ImGui::SliderFloat("ESP distance", &g_dspubgMaxDistance, 50.0f, 500.0f, "%.0fm")) {
+                                    [NSUserDefaults.standardUserDefaults setFloat:g_dspubgMaxDistance forKey:@"pubg_zoom_dist"];
+                                }
+                            } else if (_espVisualSubTab == 3) {
+                                ds_imgui_toggle_pref("Show health bar", &g_pubgEspHealth, @"pubg_health");
+                                ds_imgui_toggle_pref("Show line", &g_pubgEspLine, @"pubg_line");
+                            } else {
+                                ds_imgui_toggle_pref("Show mini radar", &g_pubgEspRadar, @"pubg_radar");
+                                ds_imgui_toggle_pref("Show back arrow", &g_pubgEspArrow, @"pubg_arrow");
+                                ds_imgui_toggle_pref("Show total enemy", &g_pubgEspEnemyNumber, @"pubg_enemy_num");
+                            }
+
+                            ImGui::Spacing();
+                            ImGui::Separator();
+                            ImGui::TextColored(ImVec4(0.60f, 0.78f, 0.96f, 1.00f), "%s", dbgBuf);
+                        } else if (_espSubTab == 1) {
+                            ds_imgui_toggle_pref("Show bomb alerts & radius", &g_pubgEspGrenade, @"pubg_grenade");
+                        } else if (_espSubTab == 2) {
+                            ds_imgui_toggle_pref("Show vehicles", &g_pubgEspVehicle, @"pubg_vehicle");
+                            ds_imgui_toggle_pref("Show vehicle HP", &g_pubgEspVehicleHp, @"pubg_vehicle_hp");
+                            ds_imgui_toggle_pref("Show vehicle fuel", &g_pubgEspVehicleFuel, @"pubg_vehicle_fuel");
+                        } else {
+                            if (ImGui::BeginTable("##DSItemsGrid", 2, ImGuiTableFlags_SizingStretchSame)) {
+                                ImGui::TableNextColumn();
+                                ds_imgui_toggle_pref("Loot Crates", &g_pubgEspCrate, @"pubg_crate");
+                                ImGui::TableNextColumn();
+                                ds_imgui_toggle_pref("Flare Gun", &g_pubgEspFlareGun, @"pubg_flaregun");
+
+                                ImGui::TableNextColumn();
+                                ds_imgui_toggle_pref("Scopes", &g_pubgEspScope, @"pubg_scope");
+                                ImGui::TableNextColumn();
+                                ds_imgui_toggle_pref("Meds / Boost", &g_pubgEspDrug, @"pubg_drug");
+
+                                ImGui::TableNextColumn();
+                                ds_imgui_toggle_pref("AR Rifles", &g_pubgEspWeaponAR, @"pubg_weapon_ar");
+                                ImGui::TableNextColumn();
+                                ds_imgui_toggle_pref("SMG", &g_pubgEspWeaponSMG, @"pubg_weapon_smg");
+
+                                ImGui::TableNextColumn();
+                                ds_imgui_toggle_pref("Shotgun", &g_pubgEspWeaponShotgun, @"pubg_weapon_shotgun");
+                                ImGui::TableNextColumn();
+                                ds_imgui_toggle_pref("Sniper / DMR", &g_pubgEspWeaponSniper, @"pubg_weapon_sniper");
+
+                                ImGui::TableNextColumn();
+                                ds_imgui_toggle_pref("Armor Lv1", &g_pubgEspArmorLv1, @"pubg_armor_lv1");
+                                ImGui::TableNextColumn();
+                                ds_imgui_toggle_pref("Armor Lv2", &g_pubgEspArmorLv2, @"pubg_armor_lv2");
+
+                                ImGui::TableNextColumn();
+                                ds_imgui_toggle_pref("Armor Lv3", &g_pubgEspArmorLv3, @"pubg_armor_lv3");
+                                ImGui::TableNextColumn();
+                                ds_imgui_toggle_pref("Ammo", &g_pubgEspAmmo, @"pubg_ammo");
+                                ImGui::EndTable();
+                            }
+                            ImGui::Spacing();
+                            if (ImGui::SliderFloat("Item distance", &g_pubgItemMaxDistance, 30.0f, 300.0f, "%.0fm")) {
+                                [NSUserDefaults.standardUserDefaults setFloat:g_pubgItemMaxDistance forKey:@"pubg_item_dist"];
+                            }
+                        }
+                    }
+                    ImGui::EndChild();
+                }
+                // =============================================================
+                // TAB 2: AIMBOT (Style-matched placeholder for external read-only)
+                // =============================================================
+                else if (_activeTab == 2) {
+                    const float bodyW = ImGui::GetContentRegionAvail().x;
+                    if (ImGui::BeginChild("##DSAimLeft", ImVec2(floorf(bodyW * 0.34f), 0.0f), true)) {
+                        ImGui::TextColored(ImVec4(1.00f, 0.92f, 0.25f, 1.00f), "Read-Only External HUD");
+                        ImGui::TextWrapped("Aimbot is disabled in external read-only mode.");
+                    }
+                    ImGui::EndChild();
+                    ImGui::SameLine(0.0f, 8.0f);
+                    if (ImGui::BeginChild("##DSAimRight", ImVec2(0.0f, 0.0f), true)) {
+                        ImGui::TextUnformatted("Aimbot");
+                        ImGui::Separator();
+                        ImGui::TextColored(ImVec4(0.65f, 0.65f, 0.65f, 1.00f),
+                                           "Only ESP / Visual features are active.");
+                    }
+                    ImGui::EndChild();
+                }
+                // =============================================================
+                // TAB 3: MEMORY (Style-matched split panel)
+                // =============================================================
+                else if (_activeTab == 3) {
+                    const float bodyW = ImGui::GetContentRegionAvail().x;
+                    if (ImGui::BeginChild("##DSMemLeft", ImVec2(floorf(bodyW * 0.36f), 0.0f), true)) {
+                        ImGui::TextColored(ImVec4(1.00f, 0.92f, 0.25f, 1.00f), "** External Read-Only **");
+                    }
+                    ImGui::EndChild();
+                    ImGui::SameLine(0.0f, 8.0f);
+                    if (ImGui::BeginChild("##DSMemRight", ImVec2(0.0f, 0.0f), true)) {
+                        ImGui::TextColored(ImVec4(0.75f, 0.75f, 0.75f, 1.00f), "Live Reader State:");
+                        ImGui::TextWrapped("%s", dbgBuf);
+                    }
+                    ImGui::EndChild();
+                }
+                // =============================================================
+                // TAB 4: SETTINGS (VN Prime top-left controls + top-right big button + language bar)
+                // =============================================================
+                else {
+                    const float bodyW = ImGui::GetContentRegionAvail().x;
+                    const float halfW = floorf((bodyW - 8.0f) * 0.54f);
+
+                    if (ImGui::BeginChild("##DSSetLeft", ImVec2(halfW, 136.0f), true)) {
+                        bool espOn = ds_hosted_esp_enabled();
+                        if (ImGui::Checkbox("Enable ESP overlay", &espOn)) {
+                            ds_hosted_esp_set_enabled(espOn);
+                        }
+                        if (ImGui::SliderFloat("ESP Dist", &g_dspubgMaxDistance, 50.0f, 500.0f, "%.0fm")) {
+                            [NSUserDefaults.standardUserDefaults setFloat:g_dspubgMaxDistance forKey:@"pubg_zoom_dist"];
+                        }
+                        const float btnW = (ImGui::GetContentRegionAvail().x - 6.0f) * 0.5f;
+                        if (ImGui::Button("Save menu", ImVec2(btnW, 24.0f))) {
+                            [NSUserDefaults.standardUserDefaults synchronize];
+                        }
+                        ImGui::SameLine(0.0f, 6.0f);
+                        if (ImGui::Button("Reset menu", ImVec2(btnW, 24.0f))) {
+                            ds_imgui_reset_all_pubg_settings();
+                        }
+                        ImGui::TextColored(ImVec4(0.75f, 0.75f, 0.75f, 1.00f), "DarkPubg iOS SoftCG ImGui");
+                    }
+                    ImGui::EndChild();
+
+                    ImGui::SameLine(0.0f, 8.0f);
+
+                    if (ImGui::BeginChild("##DSSetRight", ImVec2(0.0f, 136.0f), true)) {
+                        ImVec2 av = ImGui::GetContentRegionAvail();
+                        if (ImGui::Button("Hide menu", ImVec2(av.x, av.y))) {
+                            shouldCollapse = YES;
+                        }
+                    }
+                    ImGui::EndChild();
 
                     ImGui::Spacing();
-                    if (ImGui::SliderFloat(en ? "ESP Dist (m)" : "Tam Xa (m)", &g_dspubgMaxDistance, 50.0f, 500.0f, "%.0f m")) {
-                        [NSUserDefaults.standardUserDefaults setFloat:g_dspubgMaxDistance forKey:@"pubg_zoom_dist"];
-                    }
-                    if (ImGui::SliderFloat(en ? "Line Width" : "Do Day Net", &g_pubgEspThickness, 0.8f, 3.5f, "%.1f px")) {
-                        [NSUserDefaults.standardUserDefaults setFloat:g_pubgEspThickness forKey:@"pubg_thickness"];
-                    }
-
-                    ImGui::Spacing();
-                    if (ImGui::Button(en ? "Reset All Defaults" : "Khoi Phuc Mac Dinh", ImVec2(-1.0f, 28.0f))) {
-                        ds_imgui_reset_all_pubg_settings();
-                    }
-                } else if (_activeTab == 1) {
-                    if (ImGui::BeginTable("##ItemsGrid", 2, ImGuiTableFlags_SizingStretchSame)) {
-                        ImGui::TableNextColumn();
-                        ds_imgui_toggle_pref(en ? "Vehicles" : "Xe Co", &g_pubgEspVehicle, @"pubg_vehicle");
-                        ImGui::TableNextColumn();
-                        ds_imgui_toggle_pref(en ? "Loot Crates" : "Hom Xac / Thinh", &g_pubgEspCrate, @"pubg_crate");
-
-                        ImGui::TableNextColumn();
-                        ds_imgui_toggle_pref("Flare Gun", &g_pubgEspFlareGun, @"pubg_flaregun");
-                        ImGui::TableNextColumn();
-                        ds_imgui_toggle_pref(en ? "Scopes" : "Ong Ngam", &g_pubgEspScope, @"pubg_scope");
-
-                        ImGui::TableNextColumn();
-                        ds_imgui_toggle_pref(en ? "Meds / Boost" : "Mau / Nuoc", &g_pubgEspDrug, @"pubg_drug");
-                        ImGui::TableNextColumn();
-                        ds_imgui_toggle_pref("Ammo", &g_pubgEspAmmo, @"pubg_ammo");
-
-                        ImGui::TableNextColumn();
-                        ds_imgui_toggle_pref("AR Rifles", &g_pubgEspWeaponAR, @"pubg_weapon_ar");
-                        ImGui::TableNextColumn();
-                        ds_imgui_toggle_pref("SMG", &g_pubgEspWeaponSMG, @"pubg_weapon_smg");
-
-                        ImGui::TableNextColumn();
-                        ds_imgui_toggle_pref("Shotgun", &g_pubgEspWeaponShotgun, @"pubg_weapon_shotgun");
-                        ImGui::TableNextColumn();
-                        ds_imgui_toggle_pref("Sniper / DMR", &g_pubgEspWeaponSniper, @"pubg_weapon_sniper");
-
-                        ImGui::TableNextColumn();
-                        ds_imgui_toggle_pref("Armor Lv1", &g_pubgEspArmorLv1, @"pubg_armor_lv1");
-                        ImGui::TableNextColumn();
-                        ds_imgui_toggle_pref("Armor Lv2", &g_pubgEspArmorLv2, @"pubg_armor_lv2");
-
-                        ImGui::TableNextColumn();
-                        ds_imgui_toggle_pref("Armor Lv3", &g_pubgEspArmorLv3, @"pubg_armor_lv3");
-                        ImGui::EndTable();
-                    }
-
-                    ImGui::Spacing();
-                    if (ImGui::SliderFloat(en ? "Item Dist (m)" : "Tam Do (m)", &g_pubgItemMaxDistance, 30.0f, 300.0f, "%.0f m")) {
-                        [NSUserDefaults.standardUserDefaults setFloat:g_pubgItemMaxDistance forKey:@"pubg_item_dist"];
-                    }
-                } else {
-                    ImGui::TextUnformatted(en ? "Language / Ngon Ngu:" : "Ngon Ngu / Language:");
-                    if (ImGui::RadioButton("Tieng Viet", g_pubgLanguage == 0)) {
-                        g_pubgLanguage = 0;
-                        [NSUserDefaults.standardUserDefaults setInteger:0 forKey:@"pubg_language"];
-                    }
+                    ImGui::TextUnformatted("Language:");
                     ImGui::SameLine();
                     if (ImGui::RadioButton("English", g_pubgLanguage == 1)) {
                         g_pubgLanguage = 1;
                         [NSUserDefaults.standardUserDefaults setInteger:1 forKey:@"pubg_language"];
                     }
-
-                    ImGui::Separator();
-                    int te = 0, tb = 0;
-                    ds_pubg_get_total_counts(&te, &tb);
-                    ImGui::Text("Renderer: Dear ImGui %s (SoftCG)", IMGUI_VERSION);
-                    ImGui::Text("Target: %s  |  Match: %s",
-                                ds_pubg_has_render_source() ? "Attached" : "Waiting",
-                                ds_pubg_has_active_match() ? "Active" : "Lobby/Idle");
-                    ImGui::Text("Around: %d Players, %d Bots", te, tb);
+                    ImGui::SameLine();
+                    if (ImGui::RadioButton("Tieng Viet", g_pubgLanguage == 0)) {
+                        g_pubgLanguage = 0;
+                        [NSUserDefaults.standardUserDefaults setInteger:0 forKey:@"pubg_language"];
+                    }
+                    ImGui::Spacing();
+                    ImGui::TextColored(ImVec4(0.60f, 0.78f, 0.96f, 1.00f), "%s", dbgBuf);
                 }
             }
             ImGui::EndChild();
