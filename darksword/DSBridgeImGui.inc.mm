@@ -12,6 +12,9 @@
 
 #pragma mark - Persistent PUBG Defaults Loader
 
+static int g_pubgEspHealthStyle = 0;    // 0 = Vertical bar (left of enemy), 1 = Text ("HP: 100" below name)
+static int g_pubgEspSkelColorMode = 0;  // 0 = By team color, 1 = Solid white
+
 static void ds_imgui_load_pubg_defaults_once(void) {
     static dispatch_once_t s_once;
     dispatch_once(&s_once, ^{
@@ -50,6 +53,8 @@ static void ds_imgui_load_pubg_defaults_once(void) {
         if ([defaults objectForKey:@"pubg_zoom_dist"] != nil) g_dspubgMaxDistance = [defaults floatForKey:@"pubg_zoom_dist"];
         if ([defaults objectForKey:@"pubg_item_dist"] != nil) g_pubgItemMaxDistance = [defaults floatForKey:@"pubg_item_dist"];
         if ([defaults objectForKey:@"pubg_language"] != nil) g_pubgLanguage = (int)[defaults integerForKey:@"pubg_language"];
+        if ([defaults objectForKey:@"pubg_health_style"] != nil) g_pubgEspHealthStyle = (int)[defaults integerForKey:@"pubg_health_style"];
+        if ([defaults objectForKey:@"pubg_skel_color_mode"] != nil) g_pubgEspSkelColorMode = (int)[defaults integerForKey:@"pubg_skel_color_mode"];
         if ([defaults objectForKey:@"pubg_thickness"] != nil) {
             g_pubgEspThickness = [defaults floatForKey:@"pubg_thickness"];
             if (g_pubgEspThickness < 0.8f) g_pubgEspThickness = 0.8f;
@@ -87,6 +92,8 @@ static void ds_imgui_reset_all_pubg_settings(void) {
     g_dspubgMaxDistance = 400.0f;
     g_pubgItemMaxDistance = 150.0f;
     g_pubgEspThickness = 1.5f;
+    g_pubgEspHealthStyle = 0;
+    g_pubgEspSkelColorMode = 0;
 
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
     [d setBool:YES forKey:@"pubg_box"];
@@ -608,6 +615,22 @@ static void ds_imgui_draw_minimap_radar(ImDrawList *dl, float width, float heigh
     }
 }
 
+static inline ImU32 ds_imgui_team_color(int teamId, bool isAI, bool isKnocked) {
+    if (isKnocked) return IM_COL32(255, 55, 55, 245);
+    if (isAI) return IM_COL32(255, 235, 60, 245);
+    static const ImU32 kPalette[] = {
+        IM_COL32(255, 230, 50, 245),   // Yellow
+        IM_COL32(60, 220, 255, 245),   // Cyan
+        IM_COL32(70, 255, 110, 245),   // Green
+        IM_COL32(255, 145, 50, 245),   // Orange
+        IM_COL32(255, 95, 210, 245),   // Magenta
+        IM_COL32(165, 130, 255, 245),  // Violet
+        IM_COL32(255, 255, 255, 245),  // White
+    };
+    int idx = (teamId > 0 ? teamId : 0) % (int)(sizeof(kPalette) / sizeof(kPalette[0]));
+    return kPalette[idx];
+}
+
 static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
                                    const DSPUBGProjectedPlayer *players, int count,
                                    int totalEnemies, int totalBots,
@@ -617,17 +640,17 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
     const float cx = width * 0.5f;
     const float cy = height * 0.5f;
     const float snapOriginX = cx;
-    const float snapOriginY = 26.0f;
+    const float snapOriginY = 0.0f;
     const float thick = g_pubgEspThickness;
 
     const ImU32 colAlive    = IM_COL32(0, 255, 90, 245);
-    const ImU32 colKnocked  = IM_COL32(255, 45, 45, 245);
-    const ImU32 colSkelOk   = IM_COL32(255, 255, 255, 245);
-    const ImU32 colSkelDown = IM_COL32(255, 45, 45, 245);
-    const ImU32 colHpBg     = IM_COL32(25, 25, 25, 210);
-    const ImU32 colHpAlive  = IM_COL32(255, 255, 255, 245);
-    const ImU32 colHpDown   = IM_COL32(255, 50, 50, 245);
-    const ImU32 colBadgeBg  = IM_COL32(12, 16, 24, 205);
+    const ImU32 colKnocked  = IM_COL32(255, 50, 50, 245);
+    const ImU32 colSnap     = IM_COL32(255, 255, 255, 210);
+    const ImU32 colName     = IM_COL32(50, 195, 255, 255);
+    const ImU32 colHpGreen  = IM_COL32(0, 255, 70, 255);
+    const ImU32 colHpYellow = IM_COL32(255, 215, 40, 255);
+    const ImU32 colHpRed    = IM_COL32(255, 55, 55, 255);
+    const ImU32 colHpBg     = IM_COL32(15, 15, 15, 200);
     const ImU32 colWhite    = IM_COL32(255, 255, 255, 255);
 
     const int drawCount = (count > 48) ? 48 : count;
@@ -651,8 +674,18 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
 
         const float centerX = p.screenX + p.boxWidth * 0.5f;
         const float topY = p.screenY;
+        const float bottomY = p.screenY + p.boxHeight;
         const ImU32 boxCol = p.isKnocked ? colKnocked : colAlive;
 
+        // 1. Snapline (VN Prime style: crisp white from top-center to head)
+        if (g_pubgEspLine) {
+            float headTargetX = (p.hasSkeleton && p.skeleton[0].valid) ? p.skeleton[0].x : centerX;
+            float headTargetY = (p.hasSkeleton && p.skeleton[0].valid) ? p.skeleton[0].y : topY;
+            dl->AddLine(ImVec2(snapOriginX, snapOriginY), ImVec2(headTargetX, headTargetY),
+                        p.isKnocked ? colKnocked : colSnap, fminf(thick, 1.3f));
+        }
+
+        // 2. 3D or 2D Box
         if (g_pubgEspBox) {
             if (p.has3DBox) {
                 ImVec2 c[8];
@@ -669,6 +702,7 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
             }
         }
 
+        // 3. Skeleton + Head Ring (color mode: By Team vs Solid White)
         if (g_pubgEspSkeleton && p.hasSkeleton) {
             static const int bonePairs[][2] = {
                 {1, 2},
@@ -683,7 +717,9 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
                 return j.valid && isfinite(j.x) && isfinite(j.y) &&
                        fabsf(j.x) < 10000.0f && fabsf(j.y) < 10000.0f;
             };
-            const ImU32 sCol = p.isKnocked ? colSkelDown : colSkelOk;
+            const ImU32 sCol = (g_pubgEspSkelColorMode == 0)
+                ? ds_imgui_team_color(p.teamId, p.isAI, p.isKnocked)
+                : (p.isKnocked ? colKnocked : colWhite);
             for (int b = 0; b < boneCount; b++) {
                 int u = bonePairs[b][0];
                 int v = bonePairs[b][1];
@@ -722,79 +758,65 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
             }
         }
 
-        float anchorY = topY;
-        if (p.hasSkeleton && p.skeleton[0].valid && p.skeleton[0].y > 0.0f) {
-            anchorY = fminf(topY, p.skeleton[0].y - 6.0f);
-        }
-        if (p.has3DBox) {
-            float min3DY = (float)p.boxCorners[4].y;
-            for (int c = 5; c < 8; c++) {
-                if ((float)p.boxCorners[c].y < min3DY) min3DY = (float)p.boxCorners[c].y;
+        // 4. Health Style 0: Vertical Bar on Left Side of Enemy (VN Prime Screenshot 2)
+        bool showHp = (g_pubgEspHealth && p.healthMax > 0.0f && p.health >= 0.0f);
+        float hpRatio = showHp ? (p.health / fmaxf(p.healthMax, 1.0f)) : 1.0f;
+        if (hpRatio < 0.0f) hpRatio = 0.0f;
+        if (hpRatio > 1.0f) hpRatio = 1.0f;
+        ImU32 hpCol = p.isKnocked ? colHpRed : (hpRatio > 0.6f ? colHpGreen : (hpRatio > 0.3f ? colHpYellow : colHpRed));
+
+        if (showHp && g_pubgEspHealthStyle == 0) {
+            const float barW = 3.0f;
+            const float barX = p.screenX - 6.0f;
+            const float barTop = topY;
+            const float barBot = bottomY;
+            const float barH = fmaxf(barBot - barTop, 8.0f);
+            dl->AddRectFilled(ImVec2(barX - 1.0f, barTop - 1.0f),
+                              ImVec2(barX + barW + 1.0f, barTop + barH + 1.0f), colHpBg, 0.0f);
+            float fillH = barH * hpRatio;
+            if (fillH > 0.5f) {
+                dl->AddRectFilled(ImVec2(barX, barTop + (barH - fillH)),
+                                  ImVec2(barX + barW, barTop + barH), hpCol, 0.0f);
             }
-            anchorY = fminf(anchorY, min3DY - 2.0f);
         }
 
+        // 5. Below-Feet Info Stack (VN Prime style: Cyan Name -> Green "HP: xxx" -> White "12m")
+        float infoY = bottomY + 3.0f;
         bool haveNick = (p.name[0] != '\0' && strncmp(p.name, "Unknown", 7) != 0);
         bool isBot = p.isAI || (haveNick && (strstr(p.name, "ModelTarget") != nullptr ||
                                              strstr(p.name, "Target") != nullptr ||
                                              strstr(p.name, "AI") != nullptr ||
                                              strstr(p.name, "Bot") != nullptr ||
                                              strstr(p.name, "bot") != nullptr));
-        char nameBuf[96] = {0};
-        const char *baseName = isBot ? "BOT" : (haveNick ? p.name : (g_pubgLanguage == 1 ? "ENEMY" : "DICH"));
-        if (!isBot && g_pubgEspFlag && p.nation[0] != '\0') {
-            snprintf(nameBuf, sizeof(nameBuf), "%s[%s] %s", p.isKnocked ? "[!] " : "", p.nation, baseName);
-        } else {
-            snprintf(nameBuf, sizeof(nameBuf), "%s%s", p.isKnocked ? "[!] " : "", baseName);
-        }
-
-        const float badgeH = 14.0f;
-        const float badgeY = anchorY - badgeH - 3.0f;
-        ImVec2 nameSz = font->CalcTextSizeA(10.0f, FLT_MAX, 0.0f, nameBuf);
-        const float headerW = fmaxf(74.0f, nameSz.x + 10.0f);
-        const float headerX = centerX - headerW * 0.5f;
-
         if (g_pubgEspName) {
-            dl->AddRectFilled(ImVec2(headerX, badgeY), ImVec2(headerX + headerW, badgeY + badgeH), colBadgeBg, 3.0f);
-            dl->AddRect(ImVec2(headerX, badgeY), ImVec2(headerX + headerW, badgeY + badgeH),
-                        p.isKnocked ? IM_COL32(255, 60, 60, 180) : IM_COL32(255, 255, 255, 55), 3.0f, 0, 0.8f);
-            ds_imgui_text_centered(dl, font, 10.0f, centerX, badgeY + 1.5f, colWhite, nameBuf);
-        }
-
-        bool showHp = (g_pubgEspHealth && p.healthMax > 0.0f && p.health >= 0.0f);
-        const float barH = 4.0f;
-        const float barY = (g_pubgEspName ? badgeY : anchorY) - barH - 2.0f;
-        if (showHp) {
-            float hpRatio = p.health / fmaxf(p.healthMax, 1.0f);
-            if (hpRatio < 0.0f) hpRatio = 0.0f;
-            if (hpRatio > 1.0f) hpRatio = 1.0f;
-            float segW = headerW / 3.0f;
-            dl->AddRectFilled(ImVec2(headerX, barY), ImVec2(headerX + headerW, barY + barH), colHpBg, 2.0f);
-            if (hpRatio > 0.01f) {
-                float fillW = fmaxf(barH, headerW * hpRatio);
-                dl->AddRectFilled(ImVec2(headerX, barY), ImVec2(headerX + fillW, barY + barH),
-                                  p.isKnocked ? colHpDown : colHpAlive, 2.0f);
-            }
-            dl->AddLine(ImVec2(headerX + segW, barY), ImVec2(headerX + segW, barY + barH), IM_COL32(0, 0, 0, 220), 1.0f);
-            dl->AddLine(ImVec2(headerX + segW * 2.0f, barY), ImVec2(headerX + segW * 2.0f, barY + barH), IM_COL32(0, 0, 0, 220), 1.0f);
-        }
-
-        const float distY = (showHp ? barY : (g_pubgEspName ? badgeY : anchorY)) - 12.0f;
-        if (g_pubgEspDist || g_pubgEspTeam) {
+            char nameBuf[96] = {0};
+            const char *baseName = isBot ? "Bot" : (haveNick ? p.name : (g_pubgLanguage == 1 ? "Enemy" : "Dich"));
             int tId = (p.teamId > 0 && p.teamId <= 99) ? p.teamId : (int)(p.playerKey % 89 + 10);
-            char dtBuf[48] = {0};
-            if (g_pubgEspDist && g_pubgEspTeam) {
-                snprintf(dtBuf, sizeof(dtBuf), "[%.0fM]  [%d]", p.distanceMeters, tId);
-            } else if (g_pubgEspDist) {
-                snprintf(dtBuf, sizeof(dtBuf), "[%.0fM]", p.distanceMeters);
+            if (!isBot && g_pubgEspFlag && p.nation[0] != '\0' && g_pubgEspTeam) {
+                snprintf(nameBuf, sizeof(nameBuf), "[%d] [%s] %s", tId, p.nation, baseName);
+            } else if (!isBot && g_pubgEspFlag && p.nation[0] != '\0') {
+                snprintf(nameBuf, sizeof(nameBuf), "[%s] %s", p.nation, baseName);
+            } else if (!isBot && g_pubgEspTeam) {
+                snprintf(nameBuf, sizeof(nameBuf), "[%d] %s", tId, baseName);
             } else {
-                snprintf(dtBuf, sizeof(dtBuf), "[%d]", tId);
+                snprintf(nameBuf, sizeof(nameBuf), "%s", baseName);
             }
-            ds_imgui_text_centered(dl, font, 10.0f, centerX, distY, colWhite, dtBuf);
+            ds_imgui_text_centered(dl, font, 11.5f, centerX, infoY, p.isKnocked ? colKnocked : colName, nameBuf);
+            infoY += 12.5f;
         }
 
-        if (g_pubgEspLine) {
-            dl->AddLine(ImVec2(snapOriginX, snapOriginY), ImVec2(centerX, distY - 2.0f), boxCol, thick);
+        // Health Style 1: Text ("HP: 100") below Name (VN Prime Screenshot 1)
+        if (showHp && g_pubgEspHealthStyle == 1) {
+            char hpBuf[32];
+            snprintf(hpBuf, sizeof(hpBuf), "HP: %.0f", p.health);
+            ds_imgui_text_centered(dl, font, 11.0f, centerX, infoY, hpCol, hpBuf);
+            infoY += 12.0f;
+        }
+
+        if (g_pubgEspDist) {
+            char distBuf[24];
+            snprintf(distBuf, sizeof(distBuf), "%.0fm", p.distanceMeters);
+            ds_imgui_text_centered(dl, font, 11.0f, centerX, infoY, colWhite, distBuf);
         }
     }
 
@@ -802,17 +824,23 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
         ds_imgui_draw_minimap_radar(dl, width, height, players, count);
     }
 
+    // Top-Center Enemy Counter (VN Prime style: sleek dark pill with crisp white text)
     if (g_pubgEspEnemyNumber && ds_pubg_has_render_source() && (totalEnemies + totalBots > 0)) {
         char topBuf[64];
-        snprintf(topBuf, sizeof(topBuf), "PLAYER AROUND [%d]   BOT AROUND [%d]", totalEnemies, totalBots);
-        ImVec2 tsz = font->CalcTextSizeA(12.0f, FLT_MAX, 0.0f, topBuf);
-        float px = cx - tsz.x * 0.5f - 10.0f;
-        float py = 20.0f;
-        dl->AddRectFilled(ImVec2(px, py), ImVec2(px + tsz.x + 20.0f, py + tsz.y + 6.0f),
-                          IM_COL32(12, 15, 24, 210), 6.0f);
-        dl->AddRect(ImVec2(px, py), ImVec2(px + tsz.x + 20.0f, py + tsz.y + 6.0f),
-                    IM_COL32(255, 59, 48, 180), 6.0f, 0, 1.0f);
-        ds_imgui_text_centered(dl, font, 12.0f, cx, py + 3.0f, IM_COL32(255, 69, 58, 255), topBuf);
+        int totalAround = totalEnemies + totalBots;
+        if (g_pubgLanguage == 1) {
+            snprintf(topBuf, sizeof(topBuf), "Total enemies around: %d", totalAround);
+        } else {
+            snprintf(topBuf, sizeof(topBuf), "Tong so dich xung quanh: %d", totalAround);
+        }
+        ImVec2 tsz = font->CalcTextSizeA(12.5f, FLT_MAX, 0.0f, topBuf);
+        float px = cx - tsz.x * 0.5f - 12.0f;
+        float py = 18.0f;
+        dl->AddRectFilled(ImVec2(px, py), ImVec2(px + tsz.x + 24.0f, py + tsz.y + 8.0f),
+                          IM_COL32(16, 16, 16, 205), 5.0f);
+        dl->AddRect(ImVec2(px, py), ImVec2(px + tsz.x + 24.0f, py + tsz.y + 8.0f),
+                    IM_COL32(95, 95, 95, 160), 5.0f, 0, 1.0f);
+        ds_imgui_text_centered(dl, font, 12.5f, cx, py + 4.0f, colWhite, topBuf);
     }
 
     for (int i = 0; i < itemCount; i++) {
@@ -1248,7 +1276,18 @@ static const CGFloat kDSPillH = 36.0;
                             } else if (_espVisualSubTab == 1) {
                                 ds_imgui_toggle_pref("Show skeleton enemy", &g_pubgEspSkeleton, @"pubg_skeleton");
                                 ds_imgui_toggle_pref("Show 3D box", &g_pubgEspBox, @"pubg_box");
-                                if (ImGui::SliderFloat("Bone thickness", &g_pubgEspThickness, 0.8f, 3.5f, "%.2f")) {
+                                ImGui::Spacing();
+                                ImGui::TextUnformatted(en ? "Color mode:" : "Che do mau:");
+                                if (ImGui::RadioButton(en ? "By team" : "Theo team", g_pubgEspSkelColorMode == 0)) {
+                                    g_pubgEspSkelColorMode = 0;
+                                    [NSUserDefaults.standardUserDefaults setInteger:0 forKey:@"pubg_skel_color_mode"];
+                                }
+                                ImGui::SameLine();
+                                if (ImGui::RadioButton(en ? "White" : "Mau trang", g_pubgEspSkelColorMode == 1)) {
+                                    g_pubgEspSkelColorMode = 1;
+                                    [NSUserDefaults.standardUserDefaults setInteger:1 forKey:@"pubg_skel_color_mode"];
+                                }
+                                if (ImGui::SliderFloat(en ? "Thickness" : "Do day", &g_pubgEspThickness, 0.8f, 3.5f, "%.2f")) {
                                     [NSUserDefaults.standardUserDefaults setFloat:g_pubgEspThickness forKey:@"pubg_thickness"];
                                 }
                             } else if (_espVisualSubTab == 2) {
@@ -1257,7 +1296,19 @@ static const CGFloat kDSPillH = 36.0;
                                     [NSUserDefaults.standardUserDefaults setFloat:g_dspubgMaxDistance forKey:@"pubg_zoom_dist"];
                                 }
                             } else if (_espVisualSubTab == 3) {
-                                ds_imgui_toggle_pref("Show health bar", &g_pubgEspHealth, @"pubg_health");
+                                ds_imgui_toggle_pref(en ? "Show health" : "Hien mau dich", &g_pubgEspHealth, @"pubg_health");
+                                ImGui::Spacing();
+                                ImGui::TextUnformatted(en ? "Display style:" : "Loai hien thi:");
+                                if (ImGui::RadioButton(en ? "Vertical bar" : "Thanh doc", g_pubgEspHealthStyle == 0)) {
+                                    g_pubgEspHealthStyle = 0;
+                                    [NSUserDefaults.standardUserDefaults setInteger:0 forKey:@"pubg_health_style"];
+                                }
+                                ImGui::SameLine();
+                                if (ImGui::RadioButton(en ? "Text (HP: 100)" : "Dang chu (HP: 100)", g_pubgEspHealthStyle == 1)) {
+                                    g_pubgEspHealthStyle = 1;
+                                    [NSUserDefaults.standardUserDefaults setInteger:1 forKey:@"pubg_health_style"];
+                                }
+                                ImGui::Spacing();
                                 ds_imgui_toggle_pref("Show line", &g_pubgEspLine, @"pubg_line");
                             } else {
                                 ds_imgui_toggle_pref("Show mini radar", &g_pubgEspRadar, @"pubg_radar");
