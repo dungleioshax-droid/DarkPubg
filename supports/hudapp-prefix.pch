@@ -36,11 +36,15 @@
     #define log_debug(...)
     #define log_info(...)
     #define log_error(...)
-    // Strip leftover printf/NSLog logging from the vendored exploit/bridge
-    // code in release builds (stdio.h/Foundation are already included above,
-    // so the real declarations are include-guarded by the time these hit).
-    #define printf(...) ((void)0)
-    #define NSLog(...)  ((void)0)
+    // Strip leftover printf/NSLog logging from the vendored C/ObjC exploit
+    // code in release builds. Avoid defining printf as a macro in C++/ObjC++
+    // units where <cstdio> / <stdio.h> declares ::printf / std::printf.
+    #if defined(__OBJC__) && !defined(__cplusplus)
+        #define printf(...) ((void)0)
+    #endif
+    #ifdef __OBJC__
+        #define NSLog(...)  ((void)0)
+    #endif
 #endif
 
 #define FADE_OUT_DURATION 0.25
