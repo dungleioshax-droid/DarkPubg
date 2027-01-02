@@ -2291,6 +2291,21 @@ static void ds_pubg_reset_match_caches(void) {
     ds_pubg_smart_reset();
 }
 
+static void ds_pubg_detach(void) {
+    g_dspubgActiveMatch.store(false, std::memory_order_release);
+    g_dspubgTargetActive.store(false, std::memory_order_release);
+    g_dspubgProc = 0;
+    g_dspubgPid = 0;
+    g_dspubgVmMap = 0;
+    g_dspubgBase = 0;
+    g_dspubgEngineRva = 0;
+    g_dspubgWorldRva = 0;
+    g_dspubgCachedWorld = 0;
+    g_dspubgNextAttach = 0;
+    g_dspubgNextScan = 0;
+    ds_pubg_overlay_reset();
+}
+
 static void ds_pubg_overlay_reset(void) {
     os_unfair_lock_lock(&g_dspubgSnapshotLock);
     g_dspubgPlayerCount = 0;
@@ -2941,7 +2956,7 @@ static void ds_pubg_tick_impl(void) {
                 uint64_t curTask = proc_task(g_dspubgProc);
                 uint64_t curMap = ds_isvalid(curTask) ? task_get_vm_map(curTask) : 0;
                 if (ds_isvalid(curMap) && curMap != g_dspubgVmMap) {
-                    ds_debug_shmem_flush_ex(YES);
+                    ds_debug_shmem_flush_ex(NO);
                     ds_pubg_overlay_reset();
                     g_dspubgTargetActive.store(false, std::memory_order_release);
                     g_dspubgBase = 0;

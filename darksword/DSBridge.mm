@@ -1139,6 +1139,7 @@ static int ds_pubg_copy_projected_grenades(DSPUBGProjectedGrenade out[kDSPUBGMax
                                            uint64_t *epochOut);
 static void ds_pubg_get_total_counts(int *outEnemies, int *outBots);
 static void ds_pubg_copy_debug_status(char *outBuf, size_t outCap);
+static void ds_pubg_detach(void);
 static void ds_pubg_overlay_reset(void);
 
 #include "DSBridgeESP.inc.mm"
@@ -1600,9 +1601,13 @@ static void ds_finish_disable(void) {
     g_lastWindowFrame = CGRectNull;
     g_lastHUDContentFrame = CGRectNull;
     g_lastLabelFrame = CGRectNull;
-    // Game còn sống thì giải phóng hẳn các page đã map (an toàn); game chết
-    // rồi thì leak như cũ để tránh panic trong teardown.
-    ds_debug_shmem_flush_ex(ds_debug_target_alive());
+    // Detach PUBG reader state and drain any in-flight async vm_map walk
+    // before flushing the shmem table. Pass targetAlive=NO to avoid tearing
+    // down up to 2048 crafted named entries in a burst (target heap vm_objects
+    // freed earlier in the match would trigger a delayed zone/vm_object panic).
+    ds_pubg_detach();
+    dispatch_sync(ds_debug_regions_queue(), ^{});
+    ds_debug_shmem_flush_ex(NO);
     g_lastWindowHidden = NO;
     g_lastContainerAlpha = -1.0;
     g_lastFontSize = -1.0;

@@ -333,8 +333,7 @@ static bool ds_debug_shmem_claim_target(DSDebugShmemOwner owner, pid_t pid,
         return true;
     }
 
-    BOOL previousTargetAlive = ds_debug_target_alive();
-    ds_debug_shmem_flush_ex(previousTargetAlive);
+    ds_debug_shmem_flush_ex(NO);
     g_debugShmemOwner = owner;
     g_debugShmemPid = pid;
     g_debugShmemOwnerVmMap = vmMap;
