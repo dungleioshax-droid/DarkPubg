@@ -29,6 +29,18 @@
 		DSA87FCA18F17A9FCFB9C289 /* vnode.m in Sources */ = {isa = PBXBuildFile; fileRef = DS88795F4CEB0C0594BD685F /* vnode.m */; };
 		DSB100032B5BF5C6007235A6 /* DSBridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = DSB100022B5BF5C6007235A6 /* DSBridge.mm */; };
 		DSB100042B5BF5C6007235A6 /* DSBridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = DSB100022B5BF5C6007235A6 /* DSBridge.mm */; };
+		DSIMGUI0000000000000101 /* imgui.cpp in Sources */ = {isa = PBXBuildFile; fileRef = DSIMGUI0000000000000001 /* imgui.cpp */; };
+		DSIMGUI0000000000000102 /* imgui_draw.cpp in Sources */ = {isa = PBXBuildFile; fileRef = DSIMGUI0000000000000002 /* imgui_draw.cpp */; };
+		DSIMGUI0000000000000103 /* imgui_tables.cpp in Sources */ = {isa = PBXBuildFile; fileRef = DSIMGUI0000000000000003 /* imgui_tables.cpp */; };
+		DSIMGUI0000000000000104 /* imgui_widgets.cpp in Sources */ = {isa = PBXBuildFile; fileRef = DSIMGUI0000000000000004 /* imgui_widgets.cpp */; };
+		DSIMGUI0000000000000105 /* imgui_impl_metal.mm in Sources */ = {isa = PBXBuildFile; fileRef = DSIMGUI0000000000000005 /* imgui_impl_metal.mm */; };
+		DSIMGUI0000000000000201 /* imgui.cpp in Sources */ = {isa = PBXBuildFile; fileRef = DSIMGUI0000000000000001 /* imgui.cpp */; };
+		DSIMGUI0000000000000202 /* imgui_draw.cpp in Sources */ = {isa = PBXBuildFile; fileRef = DSIMGUI0000000000000002 /* imgui_draw.cpp */; };
+		DSIMGUI0000000000000203 /* imgui_tables.cpp in Sources */ = {isa = PBXBuildFile; fileRef = DSIMGUI0000000000000003 /* imgui_tables.cpp */; };
+		DSIMGUI0000000000000204 /* imgui_widgets.cpp in Sources */ = {isa = PBXBuildFile; fileRef = DSIMGUI0000000000000004 /* imgui_widgets.cpp */; };
+		DSIMGUI0000000000000205 /* imgui_impl_metal.mm in Sources */ = {isa = PBXBuildFile; fileRef = DSIMGUI0000000000000005 /* imgui_impl_metal.mm */; };
+		DSMETAL0000000000000002 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DSMETAL0000000000000001 /* Metal.framework */; };
+		DSMETAL0000000000000003 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DSMETAL0000000000000001 /* Metal.framework */; };
 		D52000000000000000000001 /* RemoteCall.m in Sources */ = {isa = PBXBuildFile; fileRef = D51000000000000000000001 /* RemoteCall.m */; };
 		D52000000000000000000002 /* exc.m in Sources */ = {isa = PBXBuildFile; fileRef = D51000000000000000000002 /* exc.m */; };
 		D52000000000000000000003 /* thread.m in Sources */ = {isa = PBXBuildFile; fileRef = D51000000000000000000003 /* thread.m */; };
@@ -249,6 +261,12 @@
 		CC8DDA942B655183001C7C9E /* ToggleHUDIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToggleHUDIntent.swift; sourceTree = "<group>"; };
 		CC8DDA982B66318E001C7C9E /* AppIntents.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppIntents.framework; path = System/Library/Frameworks/AppIntents.framework; sourceTree = SDKROOT; };
 		DSAVFOUNDATION00000000000001 /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
+		DSMETAL0000000000000001 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
+		DSIMGUI0000000000000001 /* imgui.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = imgui.cpp; path = Vendor/imgui/imgui.cpp; sourceTree = SOURCE_ROOT; };
+		DSIMGUI0000000000000002 /* imgui_draw.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = imgui_draw.cpp; path = Vendor/imgui/imgui_draw.cpp; sourceTree = SOURCE_ROOT; };
+		DSIMGUI0000000000000003 /* imgui_tables.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = imgui_tables.cpp; path = Vendor/imgui/imgui_tables.cpp; sourceTree = SOURCE_ROOT; };
+		DSIMGUI0000000000000004 /* imgui_widgets.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = imgui_widgets.cpp; path = Vendor/imgui/imgui_widgets.cpp; sourceTree = SOURCE_ROOT; };
+		DSIMGUI0000000000000005 /* imgui_impl_metal.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = imgui_impl_metal.mm; path = Vendor/imgui/imgui_impl_metal.mm; sourceTree = SOURCE_ROOT; };
 		CC91309C2B616541006E3280 /* HUDBackdropLabel.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = HUDBackdropLabel.h; sourceTree = "<group>"; };
 		CC91309D2B616541006E3280 /* HUDBackdropLabel.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = HUDBackdropLabel.mm; sourceTree = "<group>"; };
 		CC9130A02B616BBF006E3280 /* CAFilter.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CAFilter.h; sourceTree = "<group>"; };
@@ -265,6 +283,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				CC654E332DABD9C200D54F83 /* AppIntents.framework in Frameworks */,
+				DSMETAL0000000000000003 /* Metal.framework in Frameworks */,
 				CC654E362DABD9C200D54F83 /* BackBoardServices.Sim.tbd in Frameworks */,
 				CC654E372DABD9C200D54F83 /* IOKit.Sim.tbd in Frameworks */,
 				CC654E392DABD9C200D54F83 /* AssertionServices.Sim.tbd in Frameworks */,
@@ -283,6 +302,7 @@
 				DSDF9FC129B4EF9BBE225879 /* libgrabkernel2.dylib in Frameworks */,
 				CC8DDA9A2B6631DC001C7C9E /* AppIntents.framework in Frameworks */,
 				DSAVFOUNDATION00000000000002 /* AVFoundation.framework in Frameworks */,
+				DSMETAL0000000000000002 /* Metal.framework in Frameworks */,
 				CC711D9C2B5C0032007235A6 /* IOKit.tbd in Frameworks */,
 				CC711D9A2B5BFF2F007235A6 /* BackBoardServices.tbd in Frameworks */,
 				CC711D982B5BFF2F007235A6 /* GraphicsServices.tbd in Frameworks */,
@@ -633,6 +653,11 @@
 				CC654E102DABD9C200D54F83 /* TSSettingsIndex.swift in Sources */,
 				CC654E112DABD9C200D54F83 /* HUDHelper.mm in Sources */,
 				DSB100042B5BF5C6007235A6 /* DSBridge.mm in Sources */,
+				DSIMGUI0000000000000201 /* imgui.cpp in Sources */,
+				DSIMGUI0000000000000202 /* imgui_draw.cpp in Sources */,
+				DSIMGUI0000000000000203 /* imgui_tables.cpp in Sources */,
+				DSIMGUI0000000000000204 /* imgui_widgets.cpp in Sources */,
+				DSIMGUI0000000000000205 /* imgui_impl_metal.mm in Sources */,
 				CC654E122DABD9C200D54F83 /* SPLarkPresentingAnimationController.swift in Sources */,
 				CC654E132DABD9C200D54F83 /* SPLarkDismissingAnimationController.swift in Sources */,
 				CC654E142DABD9C200D54F83 /* HUDBackdropView.mm in Sources */,
@@ -674,6 +699,11 @@
 				CC9130A72B62A33A006E3280 /* TSSettingsIndex.swift in Sources */,
 				CC711D4A2B5BF5C6007235A6 /* HUDHelper.mm in Sources */,
 				DSB100032B5BF5C6007235A6 /* DSBridge.mm in Sources */,
+				DSIMGUI0000000000000101 /* imgui.cpp in Sources */,
+				DSIMGUI0000000000000102 /* imgui_draw.cpp in Sources */,
+				DSIMGUI0000000000000103 /* imgui_tables.cpp in Sources */,
+				DSIMGUI0000000000000104 /* imgui_widgets.cpp in Sources */,
+				DSIMGUI0000000000000105 /* imgui_impl_metal.mm in Sources */,
 				D52000000000000000000001 /* RemoteCall.m in Sources */,
 				D52000000000000000000002 /* exc.m in Sources */,
 				D52000000000000000000003 /* thread.m in Sources */,
@@ -891,6 +921,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				HEADER_SEARCH_PATHS = (
 					"$(SRCROOT)/darksword",
+					"$(SRCROOT)/Vendor/imgui",
 					"$(SRCROOT)/headers",
 					"$(SRCROOT)/Vendor/darksword-headers",
 					"$(SRCROOT)/Vendor/darksword-lib/choma",
@@ -960,6 +991,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				HEADER_SEARCH_PATHS = (
 					"$(SRCROOT)/darksword",
+					"$(SRCROOT)/Vendor/imgui",
 					"$(SRCROOT)/headers",
 					"$(SRCROOT)/Vendor/darksword-headers",
 					"$(SRCROOT)/Vendor/darksword-lib/choma",
