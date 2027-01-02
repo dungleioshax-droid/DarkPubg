@@ -743,7 +743,6 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
     const ImU32 colHpGreen  = IM_COL32(0, 255, 70, 255);
     const ImU32 colHpYellow = IM_COL32(255, 215, 40, 255);
     const ImU32 colHpRed    = IM_COL32(255, 55, 55, 255);
-    const ImU32 colHpBg     = IM_COL32(15, 15, 15, 200);
     const ImU32 colWhite    = IM_COL32(255, 255, 255, 255);
 
     const int drawCount = (count > 48) ? 48 : count;
@@ -859,14 +858,12 @@ static void ds_imgui_draw_pubg_esp(ImDrawList *dl, float width, float height,
         ImU32 hpCol = p.isKnocked ? colHpRed : (hpRatio > 0.6f ? colHpGreen : (hpRatio > 0.3f ? colHpYellow : colHpRed));
 
         if (showHp && g_pubgEspHealthStyle == 0) {
-            const float barW = 3.0f;
-            const float barX = p.screenX - 6.0f;
-            const float barTop = topY;
-            const float barBot = bottomY;
-            const float barH = fmaxf(barBot - barTop, 8.0f);
-            dl->AddRectFilled(ImVec2(barX - 1.0f, barTop - 1.0f),
-                              ImVec2(barX + barW + 1.0f, barTop + barH + 1.0f), colHpBg, 0.0f);
-            float fillH = barH * hpRatio;
+            const float barW = 2.6f;
+            const float barH = 40.0f;
+            const float barX = centerX - 22.0f;
+            const float midY = (topY + bottomY) * 0.5f;
+            const float barTop = midY - barH * 0.5f;
+            const float fillH = barH * hpRatio;
             if (fillH > 0.5f) {
                 dl->AddRectFilled(ImVec2(barX, barTop + (barH - fillH)),
                                   ImVec2(barX + barW, barTop + barH), hpCol, 0.0f);
