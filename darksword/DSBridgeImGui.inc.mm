@@ -149,52 +149,52 @@ static void ds_imgui_reset_all_pubg_settings(void) {
 static void ds_imgui_apply_zenin_style(ImGuiStyle &s) {
     ImGui::StyleColorsLight(&s);
     s.WindowRounding = 10.0f;
-    s.ChildRounding = 8.0f;
-    s.FrameRounding = 8.0f;
-    s.GrabRounding = 8.0f;
-    s.PopupRounding = 8.0f;
-    s.ScrollbarRounding = 8.0f;
-    s.TabRounding = 6.0f;
+    s.ChildRounding = 10.0f;
+    s.FrameRounding = 10.0f;
+    s.GrabRounding = 10.0f;
+    s.PopupRounding = 10.0f;
+    s.ScrollbarRounding = 10.0f;
+    s.TabRounding = 8.0f;
     s.WindowBorderSize = 1.0f;
     s.ChildBorderSize = 0.0f;
-    s.FrameBorderSize = 1.0f;
+    s.FrameBorderSize = 0.0f;
     s.WindowTitleAlign = ImVec2(0.5f, 0.5f);
     s.WindowPadding = ImVec2(10.0f, 8.0f);
-    s.FramePadding = ImVec2(6.0f, 5.0f);
+    s.FramePadding = ImVec2(5.0f, 6.0f);
     s.ItemSpacing = ImVec2(8.0f, 6.0f);
     s.TouchExtraPadding = ImVec2(3.0f, 3.0f);
-    s.ScrollbarSize = 10.0f;
-    s.GrabMinSize = 14.0f;
+    s.ScrollbarSize = 12.0f;
+    s.GrabMinSize = 16.0f;
 
     ImVec4 *c = s.Colors;
     c[ImGuiCol_Text]                 = ImVec4(0.00f, 0.00f, 0.00f, 1.00f);
     c[ImGuiCol_TextDisabled]         = ImVec4(0.45f, 0.45f, 0.48f, 1.00f);
-    c[ImGuiCol_WindowBg]             = ImVec4(1.00f, 1.00f, 1.00f, 230.0f / 255.0f);
+    c[ImGuiCol_WindowBg]             = ImVec4(255.0f / 255.0f, 255.0f / 255.0f, 255.0f / 255.0f, 230.0f / 255.0f);
     c[ImGuiCol_ChildBg]              = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
     c[ImGuiCol_PopupBg]              = ImVec4(1.00f, 1.00f, 1.00f, 0.96f);
-    c[ImGuiCol_Border]               = ImVec4(0.78f, 0.80f, 0.84f, 0.65f);
+    c[ImGuiCol_Border]               = ImVec4(255.0f / 255.0f, 255.0f / 255.0f, 255.0f / 255.0f, 77.0f / 255.0f);
     c[ImGuiCol_BorderShadow]         = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
-    c[ImGuiCol_FrameBg]              = ImVec4(0.95f, 0.96f, 0.98f, 0.98f);
-    c[ImGuiCol_FrameBgHovered]       = ImVec4(0.90f, 0.95f, 1.00f, 0.98f);
-    c[ImGuiCol_FrameBgActive]        = ImVec4(186.0f / 255.0f, 229.0f / 255.0f, 255.0f / 255.0f, 0.80f);
-    c[ImGuiCol_TitleBg]              = ImVec4(1.00f, 1.00f, 1.00f, 0.90f);
-    c[ImGuiCol_TitleBgActive]        = ImVec4(1.00f, 1.00f, 1.00f, 0.92f);
+    c[ImGuiCol_FrameBg]              = ImVec4(255.0f / 255.0f, 255.0f / 255.0f, 255.0f / 255.0f, 250.0f / 255.0f);
+    c[ImGuiCol_FrameBgHovered]       = ImVec4(255.0f / 255.0f, 255.0f / 255.0f, 255.0f / 255.0f, 250.0f / 255.0f);
+    c[ImGuiCol_FrameBgActive]        = ImVec4(186.0f / 255.0f, 229.0f / 255.0f, 255.0f / 255.0f, 132.0f / 255.0f);
+    c[ImGuiCol_TitleBg]              = ImVec4(1.00f, 1.00f, 1.00f, 0.87f);
+    c[ImGuiCol_TitleBgActive]        = ImVec4(1.00f, 1.00f, 1.00f, 0.87f);
     c[ImGuiCol_TitleBgCollapsed]     = ImVec4(1.00f, 1.00f, 1.00f, 0.87f);
-    c[ImGuiCol_MenuBarBg]            = ImVec4(0.96f, 0.96f, 0.96f, 0.00f);
+    c[ImGuiCol_MenuBarBg]            = ImVec4(0.14f, 0.14f, 0.14f, 0.00f);
     c[ImGuiCol_ScrollbarBg]          = ImVec4(250.0f / 255.0f, 250.0f / 255.0f, 250.0f / 255.0f, 130.0f / 255.0f);
-    c[ImGuiCol_ScrollbarGrab]        = ImVec4(124.0f / 255.0f, 124.0f / 255.0f, 124.0f / 255.0f, 0.35f);
-    c[ImGuiCol_ScrollbarGrabHovered] = ImVec4(124.0f / 255.0f, 124.0f / 255.0f, 124.0f / 255.0f, 0.50f);
-    c[ImGuiCol_ScrollbarGrabActive]  = ImVec4(124.0f / 255.0f, 124.0f / 255.0f, 124.0f / 255.0f, 0.65f);
-    c[ImGuiCol_CheckMark]            = ImVec4(59.0f / 255.0f, 147.0f / 255.0f, 252.0f / 255.0f, 1.00f);
-    c[ImGuiCol_SliderGrab]           = ImVec4(66.0f / 255.0f, 150.0f / 255.0f, 250.0f / 255.0f, 215.0f / 255.0f);
-    c[ImGuiCol_SliderGrabActive]     = ImVec4(50.0f / 255.0f, 135.0f / 255.0f, 245.0f / 255.0f, 1.00f);
-    c[ImGuiCol_Button]               = ImVec4(58.0f / 255.0f, 160.0f / 255.0f, 110.0f / 255.0f, 1.00f);
-    c[ImGuiCol_ButtonHovered]        = ImVec4(58.0f / 255.0f, 160.0f / 255.0f, 110.0f / 255.0f, 1.00f);
-    c[ImGuiCol_ButtonActive]         = ImVec4(70.0f / 255.0f, 195.0f / 255.0f, 132.0f / 255.0f, 1.00f);
-    c[ImGuiCol_Header]               = ImVec4(0.26f, 0.59f, 0.98f, 0.08f);
-    c[ImGuiCol_HeaderHovered]        = ImVec4(0.26f, 0.59f, 0.98f, 0.16f);
-    c[ImGuiCol_HeaderActive]         = ImVec4(0.00f, 150.0f / 255.0f, 1.00f, 94.0f / 255.0f);
-    c[ImGuiCol_Separator]            = ImVec4(0.43f, 0.43f, 0.50f, 0.45f);
+    c[ImGuiCol_ScrollbarGrab]        = ImVec4(124.0f / 255.0f, 124.0f / 255.0f, 124.0f / 255.0f, 45.0f / 255.0f);
+    c[ImGuiCol_ScrollbarGrabHovered] = ImVec4(124.0f / 255.0f, 124.0f / 255.0f, 124.0f / 255.0f, 45.0f / 255.0f);
+    c[ImGuiCol_ScrollbarGrabActive]  = ImVec4(124.0f / 255.0f, 124.0f / 255.0f, 124.0f / 255.0f, 45.0f / 255.0f);
+    c[ImGuiCol_CheckMark]            = ImVec4(59.0f / 255.0f, 147.0f / 255.0f, 252.0f / 255.0f, 255.0f / 255.0f);
+    c[ImGuiCol_SliderGrab]           = ImVec4(66.0f / 255.0f, 150.0f / 255.0f, 250.0f / 255.0f, 199.0f / 255.0f);
+    c[ImGuiCol_SliderGrabActive]     = ImVec4(66.0f / 255.0f, 150.0f / 255.0f, 250.0f / 255.0f, 199.0f / 255.0f);
+    c[ImGuiCol_Button]               = ImVec4(58.0f / 255.0f, 160.0f / 255.0f, 110.0f / 255.0f, 255.0f / 255.0f);
+    c[ImGuiCol_ButtonHovered]        = ImVec4(58.0f / 255.0f, 160.0f / 255.0f, 110.0f / 255.0f, 255.0f / 255.0f);
+    c[ImGuiCol_ButtonActive]         = ImVec4(70.0f / 255.0f, 195.0f / 255.0f, 132.0f / 255.0f, 255.0f / 255.0f);
+    c[ImGuiCol_Header]               = ImVec4(0.26f, 0.59f, 0.98f, 0.00f);
+    c[ImGuiCol_HeaderHovered]        = ImVec4(0.26f, 0.59f, 0.98f, 0.00f);
+    c[ImGuiCol_HeaderActive]         = ImVec4(0.00f, 150.0f / 255.0f, 255.0f / 255.0f, 94.0f / 255.0f);
+    c[ImGuiCol_Separator]            = ImVec4(0.43f, 0.43f, 0.50f, 0.50f);
     c[ImGuiCol_SeparatorHovered]     = ImVec4(0.10f, 0.40f, 0.75f, 0.78f);
     c[ImGuiCol_SeparatorActive]      = ImVec4(0.10f, 0.40f, 0.75f, 1.00f);
     c[ImGuiCol_TextSelectedBg]       = ImVec4(0.26f, 0.59f, 0.98f, 0.35f);
@@ -240,7 +240,7 @@ struct DSImGuiSoftCanvas {
         cfg.OversampleH = 2;
         cfg.OversampleV = 2;
         cfg.PixelSnapH = true;
-        cfg.RasterizerMultiply = 1.05f;
+        cfg.RasterizerMultiply = 1.20f;
 
         float nativePx = fontSizePx * scale;
         ImFont *loadedFont = io.Fonts->AddFontFromMemoryTTF(
@@ -378,11 +378,23 @@ struct DSImGuiSoftCanvas {
 
     inline uint32_t sampleAtlas(float u, float v) const {
         if (!atlasAlpha || atlasW <= 0 || atlasH <= 0) return 255u;
-        int tx = (int)(u * (float)atlasW);
-        int ty = (int)(v * (float)atlasH);
-        if (tx < 0) tx = 0; else if (tx >= atlasW) tx = atlasW - 1;
-        if (ty < 0) ty = 0; else if (ty >= atlasH) ty = atlasH - 1;
-        return (uint32_t)atlasAlpha[ty * atlasW + tx];
+        float fx = u * (float)atlasW - 0.5f;
+        float fy = v * (float)atlasH - 0.5f;
+        int x0 = (int)floorf(fx);
+        int y0 = (int)floorf(fy);
+        int x1 = x0 + 1;
+        int y1 = y0 + 1;
+        uint32_t wx = (uint32_t)((fx - (float)x0) * 256.0f);
+        uint32_t wy = (uint32_t)((fy - (float)y0) * 256.0f);
+        if (x0 < 0) x0 = 0; else if (x0 >= atlasW) x0 = atlasW - 1;
+        if (x1 < 0) x1 = 0; else if (x1 >= atlasW) x1 = atlasW - 1;
+        if (y0 < 0) y0 = 0; else if (y0 >= atlasH) y0 = atlasH - 1;
+        if (y1 < 0) y1 = 0; else if (y1 >= atlasH) y1 = atlasH - 1;
+        const unsigned char *r0 = atlasAlpha + (size_t)y0 * (size_t)atlasW;
+        const unsigned char *r1 = atlasAlpha + (size_t)y1 * (size_t)atlasW;
+        uint32_t top = (uint32_t)r0[x0] * (256u - wx) + (uint32_t)r0[x1] * wx;
+        uint32_t bot = (uint32_t)r1[x0] * (256u - wx) + (uint32_t)r1[x1] * wx;
+        return (top * (256u - wy) + bot * wy + 32768u) >> 16;
     }
 
     void rasterizeTriangle(const ImDrawVert &v0, const ImDrawVert &v1, const ImDrawVert &v2,
@@ -1216,7 +1228,8 @@ static const CGFloat kDSPillH = 30.0;
         _pillOrigin = CGPointMake(14.0, 52.0);
         _pillOriginSet = YES;
         ds_imgui_load_pubg_defaults_once();
-        _imgui.init(2.0f, 13.5f);
+        float menuScale = fminf(fmaxf((float)UIScreen.mainScreen.scale, 2.0f), 3.0f);
+        _imgui.init(menuScale, 13.5f);
         [self renderMenuNow];
     }
     return self;
@@ -1270,7 +1283,7 @@ static const CGFloat kDSPillH = 30.0;
     _touchStartInSuper = self.superview ? [t locationInView:self.superview] : pt;
     _originAtDragStart = _expanded ? _panelOrigin : _pillOrigin;
     _draggingView = NO;
-    _dragTitleBar = (_expanded && pt.y <= 24.0 && pt.x < CGRectGetWidth(self.bounds) - 34.0);
+    _dragTitleBar = (_expanded && pt.y <= 12.0);
 
     if (!_expanded || _dragTitleBar) {
         return;
@@ -1365,7 +1378,8 @@ static const CGFloat kDSPillH = 30.0;
     if (self.hidden) return;
     CGSize bsz = self.bounds.size;
     if (bsz.width < 4.0 || bsz.height < 4.0) return;
-    if (!_imgui.ctx && !_imgui.init(2.0f, 13.5f)) return;
+    float menuScale = fminf(fmaxf((float)UIScreen.mainScreen.scale, 2.0f), 3.0f);
+    if (!_imgui.ctx && !_imgui.init(menuScale, 13.5f)) return;
 
     _imgui.beginFrame((float)bsz.width, (float)bsz.height);
 
@@ -1390,10 +1404,10 @@ static const CGFloat kDSPillH = 30.0;
         ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f), ImGuiCond_Always);
         ImGui::SetNextWindowSize(ImVec2((float)bsz.width, (float)bsz.height), ImGuiCond_Always);
 
-        bool openFlag = true;
-        ImGuiWindowFlags menuFlags = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
-                                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
-        if (ImGui::Begin("DarkPubg", &openFlag, menuFlags)) {
+        ImGuiWindowFlags menuFlags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove |
+                                     ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |
+                                     ImGuiWindowFlags_NoSavedSettings;
+        if (ImGui::Begin("ZeninMenu", nullptr, menuFlags)) {
             ImGui::SetWindowFontScale(g_pubgMenuFontScale);
             const bool en = (g_pubgLanguage == 1);
 
@@ -1402,20 +1416,21 @@ static const CGFloat kDSPillH = 30.0;
             int te = 0, tb = 0;
             ds_pubg_get_total_counts(&te, &tb);
 
-            // 1. Basic (Zenin style vertical accordion, opened by default)
-            if (ImGui::CollapsingHeader(en ? "Basic" : "Cơ bản (Basic)", ImGuiTreeNodeFlags_DefaultOpen)) {
+            // 1. Basic (Zenin style: NoTitleBar, transparent CollapsingHeader, green compact buttons)
+            if (ImGui::CollapsingHeader("Basic", ImGuiTreeNodeFlags_DefaultOpen)) {
                 const float availW = ImGui::GetContentRegionAvail().x;
-                const float btnW = floorf((availW - 8.0f) * 0.5f);
 
-                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.00f, 1.00f, 1.00f, 1.00f));
-                if (ImGui::Button(en ? "Save Config" : "Lưu cài đặt", ImVec2(btnW, 24.0f))) {
+                if (ImGui::Button(en ? "Save Config" : "Lưu cài đặt")) {
                     [NSUserDefaults.standardUserDefaults synchronize];
                 }
-                ImGui::SameLine(0.0f, 8.0f);
-                if (ImGui::Button(en ? "Reset Config" : "Đặt lại mặc định", ImVec2(btnW, 24.0f))) {
+                ImGui::SameLine();
+                if (ImGui::Button(en ? "Reset Config" : "Đặt lại")) {
                     ds_imgui_reset_all_pubg_settings();
                 }
-                ImGui::PopStyleColor();
+                ImGui::SameLine(availW - 56.0f);
+                if (ImGui::Button(en ? "Hide" : "Ẩn", ImVec2(56.0f, 0.0f))) {
+                    shouldCollapse = YES;
+                }
 
                 const char *langs[2] = { "Tiếng Việt", "English" };
                 ImGui::SetNextItemWidth(availW);
@@ -1433,7 +1448,7 @@ static const CGFloat kDSPillH = 30.0;
 
                 ImGui::Text("%s: %s  |  %s  |  %dP / %dB",
                             en ? "Status" : "Trạng thái",
-                            ds_pubg_has_render_source() ? (en ? "Attached" : "Đã kết nối") : (en ? "Waiting" : "Đang chờ"),
+                            ds_pubg_has_render_source() ? (en ? "Success" : "Đã kết nối") : (en ? "Waiting" : "Đang chờ"),
                             ds_pubg_has_active_match() ? (en ? "In Match" : "Trong trận") : (en ? "Lobby" : "Sảnh chờ"),
                             te, tb);
                 ImGui::Separator();
@@ -1467,7 +1482,7 @@ static const CGFloat kDSPillH = 30.0;
                 }
 
                 ImGui::Separator();
-                ImGui::TextUnformatted(en ? "Render FPS (Frame Per Second)" : "Tốc độ khung hình (Render FPS)");
+                ImGui::TextUnformatted(en ? "Render FPS(Frame Per Second)" : "Tốc độ khung hình (FPS)");
                 int fpsMode = g_pubgRenderFpsMode;
                 if (ImGui::RadioButton("30", &fpsMode, 0)) {
                     ds_hosted_apply_render_fps_mode(0);
@@ -1532,7 +1547,7 @@ static const CGFloat kDSPillH = 30.0;
                 }
             }
 
-            // 2. Aimbot (Zenin accordion slot - External Read-Only HUD notice)
+            // 2. Aimbot
             if (ImGui::CollapsingHeader("Aimbot")) {
                 ImGui::TextColored(ImVec4(0.75f, 0.35f, 0.05f, 1.00f),
                                    "%s",
@@ -1543,7 +1558,7 @@ static const CGFloat kDSPillH = 30.0;
             }
 
             // 3. Equipment
-            if (ImGui::CollapsingHeader(en ? "Equipment" : "Trang bị (Equipment)")) {
+            if (ImGui::CollapsingHeader("Equipment")) {
                 if (ImGui::BeginTable("##ZeninEquipSplit", 2, ImGuiTableFlags_SizingStretchSame)) {
                     ImGui::TableNextColumn();
                     ds_imgui_toggle_pref(en ? "AR Rifles" : "Súng trường (AR)", &g_pubgEspWeaponAR, @"pubg_weapon_ar");
@@ -1566,7 +1581,7 @@ static const CGFloat kDSPillH = 30.0;
             }
 
             // 4. Medical
-            if (ImGui::CollapsingHeader(en ? "Medical" : "Y tế (Medical)")) {
+            if (ImGui::CollapsingHeader("Medical")) {
                 if (ImGui::BeginTable("##ZeninMedSplit", 2, ImGuiTableFlags_SizingStretchSame)) {
                     ImGui::TableNextColumn();
                     ds_imgui_toggle_pref(en ? "Drug / Meds" : "Thuốc / Máu", &g_pubgEspDrug, @"pubg_drug");
@@ -1575,7 +1590,7 @@ static const CGFloat kDSPillH = 30.0;
             }
 
             // 5. Vehicle
-            if (ImGui::CollapsingHeader(en ? "Vehicle" : "Phương tiện (Vehicle)")) {
+            if (ImGui::CollapsingHeader("Vehicle")) {
                 if (ImGui::BeginTable("##ZeninVehSplit", 2, ImGuiTableFlags_SizingStretchSame)) {
                     ImGui::TableNextColumn();
                     ds_imgui_toggle_pref(en ? "Vehicle" : "Phương tiện", &g_pubgEspVehicle, @"pubg_vehicle");
@@ -1587,7 +1602,7 @@ static const CGFloat kDSPillH = 30.0;
             }
 
             // 6. Misc
-            if (ImGui::CollapsingHeader(en ? "Misc" : "Khác (Misc)")) {
+            if (ImGui::CollapsingHeader("Misc")) {
                 if (ImGui::BeginTable("##ZeninMiscSplit", 2, ImGuiTableFlags_SizingStretchSame)) {
                     ImGui::TableNextColumn();
                     ds_imgui_toggle_pref(en ? "Airdrop / Crate" : "Thính / Hòm xác", &g_pubgEspCrate, @"pubg_crate");
@@ -1599,9 +1614,6 @@ static const CGFloat kDSPillH = 30.0;
             }
         }
         ImGui::End();
-        if (!openFlag) {
-            shouldCollapse = YES;
-        }
     }
 
     _imgui.endFrameToLayer(self.layer);
